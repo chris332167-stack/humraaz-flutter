@@ -1,8 +1,8 @@
 class MatchProfile {
-  final String name, city, profession, sect, prompt, bio, image;
+  final String id, name, city, profession, sect, prompt, bio, image;
   final int age, compatibility;
   final bool verified, online;
-  const MatchProfile({required this.name, required this.city, required this.profession, required this.sect, required this.prompt, required this.bio, required this.image, required this.age, required this.compatibility, this.verified = true, this.online = true});
+  const MatchProfile({this.id = '', required this.name, required this.city, required this.profession, required this.sect, required this.prompt, required this.bio, required this.image, required this.age, required this.compatibility, this.verified = true, this.online = true});
 }
 
 const profiles = [

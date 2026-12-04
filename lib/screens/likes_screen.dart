@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../core/demo_data.dart';
 import '../core/theme.dart';
+import '../core/supabase_config.dart';
+import '../services/humraaz_backend.dart';
 
 class LikesScreen extends StatefulWidget {
   const LikesScreen({super.key});
@@ -12,6 +14,18 @@ class LikesScreen extends StatefulWidget {
 
 class _LikesScreenState extends State<LikesScreen> {
   int selected = 0;
+  List<MatchProfile> visible = profiles;
+  @override void initState() { super.initState(); _loadSelected(); }
+  Future<void> _loadSelected() async {
+    if (!hasSupabase || supabaseClient?.auth.currentUser == null || (selected != 0 && selected != 1)) return;
+    try {
+      final rows = selected == 1 ? await humraazBackend.loadLikes() : await humraazBackend.loadReceivedLikes();
+      final ids = rows.map((row) => '${selected == 1 ? row['liked_user_id'] : row['user_id'] ?? ''}').where((id) => id.isNotEmpty).toList();
+      final profilesRows = await humraazBackend.loadProfilesByIds(ids);
+      if (!mounted || profilesRows.isEmpty) return;
+      setState(() { visible = profilesRows.map((row) { final raw = row['photos']; final image = row['photo_url'] ?? row['avatar_url'] ?? (raw is List && raw.isNotEmpty ? raw.first : 'photo-1534528741775-53994a69daeb'); return MatchProfile(id: '${row['id'] ?? ''}', name: '${row['first_name'] ?? row['name'] ?? 'Member'}', age: row['age'] is int ? row['age'] as int : 25, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? ''}', image: '$image', compatibility: 85); }).toList(); });
+    } catch (_) {}
+  }
   final tabs = ['Liked You', 'Your Likes', 'Mutual Matches', 'Visitors'];
 
   @override
@@ -28,7 +42,7 @@ class _LikesScreenState extends State<LikesScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               children: List.generate(tabs.length, (i) => Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: ChoiceChip(label: Text(tabs[i]), selected: selected == i, selectedColor: Palette.sage, onSelected: (_) => setState(() => selected = i)),
+                child: ChoiceChip(label: Text(tabs[i]), selected: selected == i, selectedColor: Palette.sage, onSelected: (_) { setState(() { selected = i; visible = profiles; }); _loadSelected(); }),
               )),
             ),
           ),
@@ -36,18 +50,18 @@ class _LikesScreenState extends State<LikesScreen> {
             child: GridView.builder(
               padding: const EdgeInsets.all(14),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: .67),
-              itemCount: profiles.length,
+              itemCount: visible.length,
               itemBuilder: (context, i) => _LikeCard(
-                profile: profiles[i],
-                onHello: () => context.push('/chat/${Uri.encodeComponent(profiles[i].name)}'),
-                onUnlike: () => _confirmUnlike(context),
+                profile: visible[i],
+                onHello: () => context.push('/chat/${Uri.encodeComponent(visible[i].name)}'),
+                onUnlike: () => _confirmUnlike(context, visible[i].id),
               ),
             ),
           ),
         ],
       );
 
-  Future<void> _confirmUnlike(BuildContext context) async {
+  Future<void> _confirmUnlike(BuildContext context, String profileId) async {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Remove this profile?'),
       content: const Text('They will no longer appear in your likes.'),
@@ -56,7 +70,10 @@ class _LikesScreenState extends State<LikesScreen> {
         TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Unlike')),
       ],
     ));
-    if (ok == true && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile removed from likes.')));
+    if (ok == true) {
+      try { if (profileId.isNotEmpty && hasSupabase) await humraazBackend.removeLike(profileId); } catch (_) {}
+      if (context.mounted) { setState(() => visible.removeWhere((profile) => profile.id == profileId)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile removed from likes.'))); }
+    }
   }
 }
 

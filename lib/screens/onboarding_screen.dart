@@ -4,6 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../core/demo_data.dart';
 import '../core/theme.dart';
+import '../core/supabase_config.dart';
+import '../services/humraaz_backend.dart';
 import '../widgets/local_photo.dart';
 
 class OnboardingScreen extends StatefulWidget { const OnboardingScreen({super.key}); @override State<OnboardingScreen> createState() => _OnboardingScreenState(); }
@@ -16,7 +18,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (step == 0 && (fields[0].text.trim().isEmpty || fields[1].text.trim().isEmpty || gender.isEmpty)) return _error('Add your name and choose a gender.');
     if (step == 1 && (dob == null || DateTime.now().difference(dob!).inDays < 6574)) return _error('Please choose a date confirming you are 18 or older.');
     if (step == 5 && fields[8].text.trim().length < 45) return _error('Your bio needs at least 45 characters.');
-    if (step < 6) { setState(() => step++); await page.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic); } else if (photos.length < 3) { _error('Add at least 3 photos to continue.'); } else { if (mounted) context.go('/home'); }
+    if (step < 6) { setState(() => step++); await page.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic); } else if (photos.length < 3) { _error('Add at least 3 photos to continue.'); } else { if (hasSupabase) { try { await humraazBackend.saveProfile({'first_name': fields[0].text.trim(), 'last_name': fields[1].text.trim(), 'gender': gender.toLowerCase(), 'date_of_birth': DateFormat('yyyy-MM-dd').format(dob!), 'city': city, 'height_cm': int.tryParse(fields[2].text), 'caste': fields[3].text.trim(), 'profession': fields[4].text.trim(), 'bio': fields[8].text.trim(), 'prompts': [fields[5].text, fields[6].text, fields[7].text], 'wali_mode': wali}); } catch (_) { _error('Could not save your profile. Please try again.'); return; } } if (mounted) context.go('/home'); }
   }
   void _error(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   Future<void> pickPhotos() async { final picked = await ImagePicker().pickMultiImage(imageQuality: 82); if (picked.isNotEmpty) setState(() => photos = [...photos, ...picked].take(6).toList()); }
