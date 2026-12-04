@@ -15,7 +15,7 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() { messages.insert(0, _Message(text, true)); typing = true; input.clear(); });
     final client = supabaseClient;
     if (client != null) { try { await client.functions.invoke('humraaz-chat', body: {'message': text, 'recipient': widget.name, 'language': 'Roman Urdu and English'}); } catch (_) {} }
-    replyTimer = Timer(Duration(milliseconds: 1700 + (text.length * 17).clamp(0, 1100)), () { if (!mounted) return; setState(() { typing = false; messages.insert(0, const _Message('That’s lovely to hear. Family and shared values matter so much. What do you enjoy doing together?', false)); }); });
+    replyTimer = Timer(Duration(milliseconds: 1700 + (text.length * 17).clamp(0, 1100).toInt()), () { if (!mounted) return; setState(() { typing = false; messages.insert(0, const _Message('That’s lovely to hear. Family and shared values matter so much. What do you enjoy doing together?', false)); }); });
   }
   Future<void> speak(String text) async { try { final client = supabaseClient; if (client != null) await client.functions.invoke('humraaz-tts', body: {'text': text}); await tts.setLanguage('en-PK'); await tts.speak(text); } catch (_) { await tts.speak(text); } }
   void safety() => showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('Block this profile'), onTap: () { Navigator.pop(context); _notice('Profile blocked.'); }), ListTile(leading: const Icon(Icons.flag_outlined), title: const Text('Report profile'), onTap: () { Navigator.pop(context); _notice('Report submitted for review.'); })])));

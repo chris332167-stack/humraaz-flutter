@@ -1,10 +1,10 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../core/demo_data.dart';
 import '../core/theme.dart';
+import '../widgets/local_photo.dart';
 
 class OnboardingScreen extends StatefulWidget { const OnboardingScreen({super.key}); @override State<OnboardingScreen> createState() => _OnboardingScreenState(); }
 class _OnboardingScreenState extends State<OnboardingScreen> {
@@ -37,5 +37,5 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 class ReorderableWrap extends StatelessWidget {
   final List<XFile> photos; final void Function(int, int) onReorder;
   const ReorderableWrap({super.key, required this.photos, required this.onReorder});
-  @override Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: List.generate(photos.length, (i) => Draggable<int>(data: i, feedback: Material(child: Image.file(File(photos[i].path), width: 70, height: 80, fit: BoxFit.cover)), childWhenDragging: const SizedBox(width: 70, height: 80), child: DragTarget<int>(onAcceptWithDetails: (details) => onReorder(details.data, i), builder: (_, __, ___) => ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(photos[i].path), width: 70, height: 80, fit: BoxFit.cover))))));
+  @override Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: List.generate(photos.length, (i) => Draggable<int>(data: i, feedback: Material(child: LocalPhoto(file: photos[i], width: 70, height: 80)), childWhenDragging: const SizedBox(width: 70, height: 80), child: DragTarget<int>(onAcceptWithDetails: (details) => onReorder(details.data, i), builder: (_, __, ___) => ClipRRect(borderRadius: BorderRadius.circular(12), child: LocalPhoto(file: photos[i], width: 70, height: 80))))));
 }
