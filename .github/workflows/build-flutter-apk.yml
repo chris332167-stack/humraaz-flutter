@@ -40,9 +40,10 @@ jobs:
       - name: Publish APK to latest release
         uses: softprops/action-gh-release@v2
         with:
+          repository: chris332167-stack/humraaz-flutter
           tag_name: v1.0.0-latest
           target_commitish: main
           name: Humraaz latest Android APK
           files: humraaz.apk
-          overwrite: true
+          overwrite_files: true
           make_latest: true

@@ -12,7 +12,7 @@ bool get hasSupabase => _client != null;
 Future<void> initializeSupabase() async {
   try {
     await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
-    _client = SupabaseClient(supabaseUrl, supabaseAnonKey);
+    _client = Supabase.instance.client;
   } catch (_) {
     _client = null;
   }
