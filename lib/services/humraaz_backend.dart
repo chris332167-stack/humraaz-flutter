@@ -26,8 +26,10 @@ class HumraazBackend {
     return List<Map<String, dynamic>>.from(rows);
   }
 
-  Future<void> addLike(String likedUserId) async {
+  Future<bool> addLike(String likedUserId) async {
     await _client.from('likes').insert({'user_id': userId, 'liked_user_id': likedUserId});
+    final mutual = await _client.from('likes').select('id').eq('user_id', likedUserId).eq('liked_user_id', userId).maybeSingle();
+    return mutual != null;
   }
 
   Future<List<Map<String, dynamic>>> loadLikes() async {
@@ -48,6 +50,19 @@ class HumraazBackend {
 
   Future<void> removeLike(String likedUserId) async {
     await _client.from('likes').delete().eq('user_id', userId).eq('liked_user_id', likedUserId);
+  }
+
+  Future<List<Map<String, dynamic>>> loadBlockedUsers() async {
+    final rows = await _client.from('blocked_users').select().eq('user_id', userId);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> unblockUser(String blockedUserId) async {
+    await _client.from('blocked_users').delete().eq('user_id', userId).eq('blocked_user_id', blockedUserId);
+  }
+
+  Future<void> blockUser(String blockedUserId) async {
+    await _client.from('blocked_users').insert({'user_id': userId, 'blocked_user_id': blockedUserId});
   }
 
   Future<List<Map<String, dynamic>>> loadMatches() async {

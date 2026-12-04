@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../core/supabase_config.dart';
 import '../core/theme.dart';
+import '../services/humraaz_backend.dart';
 import '../widgets/brand_logo.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -19,12 +20,17 @@ class _AuthScreenState extends State<AuthScreen> {
     setState(() => busy = true);
     try {
       if (signup) {
-        await client.auth.signUp(email: email.text.trim(), password: password.text);
+        final response = await client.auth.signUp(email: email.text.trim(), password: password.text);
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check your email to confirm your account.')));
+        if (response.session != null) {
+          context.go('/onboarding');
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check your email to confirm your account, then sign in to continue.')));
+        }
       } else {
         await client.auth.signInWithPassword(email: email.text.trim(), password: password.text);
-        if (mounted) context.go('/home');
+        final profile = await humraazBackend.loadOwnProfile();
+        if (mounted) context.go(profile == null ? '/onboarding' : '/home');
       }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not sign in: $error')));

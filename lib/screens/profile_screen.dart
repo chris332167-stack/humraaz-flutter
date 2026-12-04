@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../core/supabase_config.dart';
 import '../core/theme.dart';
+import '../services/humraaz_backend.dart';
 
 const adminEmail = 'contact@humraazapp.com';
 
@@ -35,7 +36,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ));
     if (finalConfirm == true) {
       try {
-        await supabaseClient?.functions.invoke('delete-own-account');
+        await humraazBackend.deleteOwnAccount();
         await supabaseClient?.auth.signOut();
         if (mounted) context.go('/');
       } catch (_) {
@@ -72,15 +73,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _Option(Icons.workspace_premium_outlined, 'Your plan', 'Explore Humraaz Plus', () => _message('Plan details')),
           if (isAdmin) _Option(Icons.admin_panel_settings_outlined, 'Admin dashboard', 'Payment review and platform controls', () => context.push('/admin')),
           const Divider(height: 24),
-          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Blur photos for unapproved profiles', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('Reveal photos to approved matches', style: TextStyle(fontSize: 12)), value: blur, onChanged: (v) => setState(() => blur = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Pause account', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('Hide your profile from new discovery', style: TextStyle(fontSize: 12)), value: paused, onChanged: (v) => setState(() => paused = v)),
-          _Option(Icons.block_outlined, 'Blocked users', 'Review and unblock profiles', () => showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (_) => const SafeArea(child: Padding(padding: EdgeInsets.all(24), child: Text('No blocked users'))))),
+          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Blur photos for unapproved profiles', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('Reveal photos to approved matches', style: TextStyle(fontSize: 12)), value: blur, onChanged: (v) => _updateSetting('blur_photos', v, () => blur = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Pause account', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('Hide your profile from new discovery', style: TextStyle(fontSize: 12)), value: paused, onChanged: (v) => _updateSetting('paused', v, () => paused = v)),
+          _Option(Icons.block_outlined, 'Blocked users', 'Review and unblock profiles', _showBlockedUsers),
           _Option(Icons.shield_outlined, 'Safety & privacy', 'Your comfort comes first', () => _message('Safety settings')),
           const SizedBox(height: 10),
           OutlinedButton.icon(onPressed: () async { await supabaseClient?.auth.signOut(); if (context.mounted) context.go('/'); }, icon: const Icon(Icons.logout), label: const Text('Log out'), style: OutlinedButton.styleFrom(foregroundColor: Palette.emerald, padding: const EdgeInsets.all(14))),
           TextButton.icon(onPressed: deleteAccount, icon: const Icon(Icons.delete_outline, color: Colors.red), label: const Text('Delete account', style: TextStyle(color: Colors.red))),
         ],
       );
+
+  Future<void> _updateSetting(String key, bool value, void Function() update) async {
+    setState(update);
+    if (!hasSupabase) return;
+    try { await humraazBackend.saveProfile({key: value}); } catch (_) {
+      if (mounted) { setState(() { if (key == 'blur_photos') blur = !value; if (key == 'paused') paused = !value; }); _message('Could not save this setting. Please try again.'); }
+    }
+  }
+
+  Future<void> _showBlockedUsers() async {
+    await showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (context) => SafeArea(child: SizedBox(height: 360, child: hasSupabase ? FutureBuilder<List<Map<String, dynamic>>>(future: humraazBackend.loadBlockedUsers(), builder: (context, snapshot) { if (snapshot.hasError) return const Center(child: Text('Unable to load blocked users.')); if (!snapshot.hasData) return const Center(child: CircularProgressIndicator()); if (snapshot.data!.isEmpty) return const Center(child: Text('No blocked users.')); return ListView(children: snapshot.data!.map((row) { final id = '${row['blocked_user_id'] ?? ''}'; return ListTile(title: Text('${row['name'] ?? 'Blocked profile'}'), subtitle: Text(id), trailing: TextButton(onPressed: () async { await humraazBackend.unblockUser(id); if (context.mounted) Navigator.pop(context); }, child: const Text('Unblock'))); }).toList()); }) : const Center(child: Text('Sign in to manage blocked users.')))));
+  }
 
   void _message(String message) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }
