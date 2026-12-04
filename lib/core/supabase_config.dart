@@ -10,7 +10,7 @@ Future<void> initializeSupabase() async {
   if (supabaseAnonKey.isEmpty) return;
   try {
     await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
-    _client = Supabase.instance.client;
+    _client = SupabaseClient(supabaseUrl, supabaseAnonKey);
   } catch (_) {
     _client = null;
   }

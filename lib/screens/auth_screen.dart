@@ -14,15 +14,16 @@ class _AuthScreenState extends State<AuthScreen> {
   @override void dispose() { email.dispose(); password.dispose(); super.dispose(); }
   Future<void> submit() async {
     if (email.text.trim().isEmpty || password.text.length < 6) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter your email and a password of at least 6 characters.'))); return; }
-    if (supabaseClient == null) { context.go('/onboarding'); return; }
+    final client = supabaseClient;
+    if (client == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign-in is unavailable. Configure the Supabase publishable key and try again, or choose Preview experience.'))); return; }
     setState(() => busy = true);
     try {
       if (signup) {
-        await supabaseClient!.auth.signUp(email: email.text.trim(), password: password.text);
+        await client.auth.signUp(email: email.text.trim(), password: password.text);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Check your email to confirm your account.')));
       } else {
-        await supabaseClient!.auth.signInWithPassword(email: email.text.trim(), password: password.text);
+        await client.auth.signInWithPassword(email: email.text.trim(), password: password.text);
         if (mounted) context.go('/home');
       }
     } catch (error) {
