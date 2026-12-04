@@ -1,0 +1,8 @@
+﻿{
+  "name": "humraaz-flutter",
+  "private": true,
+  "scripts": {
+    "dev": "flutter run -d web-server --web-port=3000 --web-hostname=localhost",
+    "build": "flutter build web"
+  }
+}
