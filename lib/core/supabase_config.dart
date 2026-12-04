@@ -3,17 +3,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const supabaseUrl = 'https://mtxsxvoteuguqgwhqifn.supabase.co';
 const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
-bool _supabaseInitialized = false;
-bool get hasSupabase => _supabaseInitialized;
+SupabaseClient? _client;
+bool get hasSupabase => _client != null;
 
 Future<void> initializeSupabase() async {
   if (supabaseAnonKey.isEmpty) return;
   try {
     await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
-    _supabaseInitialized = true;
+    _client = Supabase.instance.client;
   } catch (_) {
-    // Keep preview mode available when the backend cannot be initialized.
+    _client = null;
   }
 }
 
-SupabaseClient? get supabaseClient => _supabaseInitialized ? Supabase.instance.client : null;
+SupabaseClient? get supabaseClient => _client;
