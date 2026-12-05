@@ -11,6 +11,7 @@ import 'screens/inbox_screen.dart';
 import 'screens/likes_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/profile_screen.dart';
+import 'services/update_checker.dart';
 
 final routerProvider = Provider<GoRouter>((ref) => GoRouter(
   initialLocation: '/',
@@ -29,13 +30,26 @@ Future<void> main() async {
   runApp(const ProviderScope(child: HumraazApp()));
 }
 
-class HumraazApp extends ConsumerWidget {
+class HumraazApp extends ConsumerStatefulWidget {
   const HumraazApp({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) => MaterialApp.router(
-    title: 'Humraaz', debugShowCheckedModeBanner: false,
-    theme: buildTheme(), routerConfig: ref.watch(routerProvider),
-  );
+  ConsumerState<HumraazApp> createState() => _HumraazAppState();
+}
+
+class _HumraazAppState extends ConsumerState<HumraazApp> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => checkForAppUpdate(context));
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp.router(
+        title: 'Humraaz',
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(),
+        routerConfig: ref.watch(routerProvider),
+      );
 }
 
 class AppShell extends StatefulWidget {
