@@ -1,9 +1,9 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-const supabaseUrl = 'https://mtxsxvoteuguqgwhqifn.supabase.co';
+const supabaseUrl = 'https://hnfrnxxyvyfzanydqpsa.supabase.co';
 const supabaseAnonKey = String.fromEnvironment(
   'SUPABASE_ANON_KEY',
-  defaultValue: 'sb_publishable_x-fItbDQNMTd20iiFQedLA_VsPfhrrg',
+  defaultValue: 'sb_publishable_kJyAdl4tZsFIu9RuhpLvgQ_S75aMPRK',
 );
 
 SupabaseClient? _client;
