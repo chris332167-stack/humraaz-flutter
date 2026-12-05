@@ -70,6 +70,13 @@ class HumraazBackend {
     return List<Map<String, dynamic>>.from(rows);
   }
 
+  Future<Set<String>> loadMatchedProfileIds() async {
+    final rows = await loadMatches();
+    return rows.expand((row) => row.values
+        .where((value) => value is String && value != userId)
+        .map((value) => '$value')).toSet();
+  }
+
   Future<List<Map<String, dynamic>>> loadThreads() async {
     final rows = await _client.from('chat_threads').select();
     return List<Map<String, dynamic>>.from(rows);

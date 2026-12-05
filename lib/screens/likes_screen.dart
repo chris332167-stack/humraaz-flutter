@@ -5,6 +5,7 @@ import '../core/demo_data.dart';
 import '../core/theme.dart';
 import '../core/supabase_config.dart';
 import '../services/humraaz_backend.dart';
+import '../widgets/profile_photo.dart';
 
 class LikesScreen extends StatefulWidget {
   const LikesScreen({super.key});
@@ -17,13 +18,18 @@ class _LikesScreenState extends State<LikesScreen> {
   List<MatchProfile> visible = profiles;
   @override void initState() { super.initState(); _loadSelected(); }
   Future<void> _loadSelected() async {
-    if (!hasSupabase || supabaseClient?.auth.currentUser == null || (selected != 0 && selected != 1)) return;
+    if (!hasSupabase || supabaseClient?.auth.currentUser == null || selected > 2) return;
     try {
-      final rows = selected == 1 ? await humraazBackend.loadLikes() : await humraazBackend.loadReceivedLikes();
-      final ids = rows.map((row) => '${selected == 1 ? row['liked_user_id'] : row['user_id'] ?? ''}').where((id) => id.isNotEmpty).toList();
+      final matchedIds = await humraazBackend.loadMatchedProfileIds();
+      final ids = selected == 2
+          ? matchedIds.toList()
+          : (selected == 1 ? await humraazBackend.loadLikes() : await humraazBackend.loadReceivedLikes())
+              .map((row) => '${selected == 1 ? row['liked_user_id'] : row['user_id'] ?? ''}')
+              .where((id) => id.isNotEmpty)
+              .toList();
       final profilesRows = await humraazBackend.loadProfilesByIds(ids);
-      if (!mounted || profilesRows.isEmpty) return;
-      setState(() { visible = profilesRows.map((row) { final raw = row['photos']; final image = row['photo_url'] ?? row['avatar_url'] ?? (raw is List && raw.isNotEmpty ? raw.first : 'photo-1534528741775-53994a69daeb'); return MatchProfile(id: '${row['id'] ?? ''}', name: '${row['first_name'] ?? row['name'] ?? 'Member'}', age: row['age'] is int ? row['age'] as int : 25, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? ''}', image: '$image', compatibility: 85); }).toList(); });
+      if (!mounted) return;
+      setState(() { visible = profilesRows.map((row) { final raw = row['photos']; final image = row['photo_url'] ?? row['avatar_url'] ?? (raw is List && raw.isNotEmpty ? raw.first : 'photo-1534528741775-53994a69daeb'); final id = '${row['id'] ?? ''}'; return MatchProfile(id: id, name: '${row['first_name'] ?? row['name'] ?? 'Member'}', age: row['age'] is int ? row['age'] as int : 25, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id)); }).toList(); });
     } catch (_) {}
   }
   final tabs = ['Liked You', 'Your Likes', 'Mutual Matches', 'Visitors'];
@@ -86,7 +92,7 @@ class _LikeCard extends StatelessWidget {
   Widget build(BuildContext context) => ClipRRect(
         borderRadius: BorderRadius.circular(20),
         child: Stack(fit: StackFit.expand, children: [
-          CachedNetworkImage(imageUrl: 'https://images.unsplash.com/${profile.image}?auto=format&fit=crop&w=500&q=80', fit: BoxFit.cover),
+          ProfilePhoto(imageUrl: profile.image.startsWith('http') ? profile.image : 'https://images.unsplash.com/${profile.image}?auto=format&fit=crop&w=500&q=80', blurred: profile.blurPhotos && !profile.matched),
           const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.center, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87]))),
           Positioned(left: 11, right: 11, bottom: 10, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${profile.name}, ${profile.age}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),

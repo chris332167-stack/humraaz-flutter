@@ -1,8 +1,14 @@
 class MatchProfile {
   final String id, name, city, profession, sect, prompt, bio, image;
   final int age, compatibility;
-  final bool verified, online;
-  const MatchProfile({this.id = '', required this.name, required this.city, required this.profession, required this.sect, required this.prompt, required this.bio, required this.image, required this.age, required this.compatibility, this.verified = true, this.online = true});
+  final bool verified, online, blurPhotos, matched;
+  const MatchProfile({this.id = '', required this.name, required this.city, required this.profession, required this.sect, required this.prompt, required this.bio, required this.image, required this.age, required this.compatibility, this.verified = true, this.online = true, this.blurPhotos = false, this.matched = false});
+
+  MatchProfile copyWith({bool? blurPhotos, bool? matched}) => MatchProfile(
+        id: id, name: name, city: city, profession: profession, sect: sect, prompt: prompt, bio: bio, image: image,
+        age: age, compatibility: compatibility, verified: verified, online: online,
+        blurPhotos: blurPhotos ?? this.blurPhotos, matched: matched ?? this.matched,
+      );
 }
 
 const profiles = [
