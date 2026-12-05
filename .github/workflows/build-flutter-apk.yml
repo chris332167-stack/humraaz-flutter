@@ -34,8 +34,8 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
-      - name: Rename APK
-        run: mv build/app/outputs/flutter-apk/app-release.apk humraaz.apk
+      - name: Copy APK for release upload
+        run: cp build/app/outputs/flutter-apk/app-release.apk humraaz.apk
 
       - name: Publish APK to latest release
         uses: softprops/action-gh-release@v2
