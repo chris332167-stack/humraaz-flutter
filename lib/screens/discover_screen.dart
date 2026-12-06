@@ -27,7 +27,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       final matchedIds = await humraazBackend.loadMatchedProfileIds();
       allProfiles = rows.map((row) => _fromRow(row, matchedIds)).toList();
       _applyFilters();
-    } catch (_) {}
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Discover could not load profiles: $error')));
+    }
   }
   MatchProfile _fromRow(Map<String, dynamic> row, Set<String> matchedIds) {
     final rawPhotos = row['photos'];
@@ -38,7 +40,41 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     return MatchProfile(id: id, name: '${row['first_name'] ?? row['name'] ?? 'Member'}', age: age, city: '${row['city'] ?? 'South Asia'}', profession: '${row['profession'] ?? 'Getting to know each other'}', sect: '${row['sect'] ?? 'Muslim'}', compatibility: 88, prompt: '${row['prompt'] ?? 'Tell me about what matters most to you.'}', bio: '${row['bio'] ?? ''}', image: '${photoUrl ?? 'photo-1534528741775-53994a69daeb'}', verified: row['verified'] == true, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id));
   }
   String _imageUrl(MatchProfile p) => p.image.startsWith('http') ? p.image : 'https://images.unsplash.com/${p.image}?auto=format&fit=crop&w=1000&q=85';
-  void move(bool like) async { if (visibleProfiles.isEmpty) return; HapticFeedback.mediumImpact(); final current = profile; var mutual = false; if (like && current.id.isNotEmpty && hasSupabase) { try { mutual = await humraazBackend.addLike(current.id); } catch (_) {} } if (!mounted) return; final unlocked = current.copyWith(matched: mutual || current.matched); setState(() { if (mutual) { allProfiles = allProfiles.map((item) => item.id == current.id ? unlocked : item).toList(); visibleProfiles = visibleProfiles.map((item) => item.id == current.id ? unlocked : item).toList(); } previous = index; index = (index + 1) % visibleProfiles.length; photo = 0; }); if (mutual) { await showMatchCelebration(context, unlocked); } else if (like) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A thoughtful like has been sent.'))); } }
+  Future<void> move(bool like) async {
+    if (visibleProfiles.isEmpty) return;
+    HapticFeedback.mediumImpact();
+    final current = profile;
+    var mutual = false;
+    if (like && current.id.isNotEmpty && hasSupabase) {
+      try {
+        mutual = await humraazBackend.addLike(current.id);
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Like could not be sent: $error'),
+            action: SnackBarAction(label: 'Retry', onPressed: () { move(true); }),
+          ));
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
+    final unlocked = current.copyWith(matched: mutual || current.matched);
+    setState(() {
+      if (mutual) {
+        allProfiles = allProfiles.map((item) => item.id == current.id ? unlocked : item).toList();
+        visibleProfiles = visibleProfiles.map((item) => item.id == current.id ? unlocked : item).toList();
+      }
+      previous = index;
+      index = (index + 1) % visibleProfiles.length;
+      photo = 0;
+    });
+    if (mutual) {
+      await showMatchCelebration(context, unlocked);
+    } else if (like) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A thoughtful like has been sent.')));
+    }
+  }
   void rewind() { if (previous != null) setState(() { index = previous!; previous = null; }); }
   @override Widget build(BuildContext context) => Column(children: [Padding(padding: const EdgeInsets.fromLTRB(20, 8, 16, 12), child: Row(children: [const BrandLogo(width: 164, height: 48), const Spacer(), IconButton(onPressed: _filters, icon: const Icon(Icons.tune_rounded, color: Palette.emerald))])), Expanded(child: visibleProfiles.isEmpty ? const Center(child: Text('No profiles match these filters.')) : PageView(scrollDirection: Axis.vertical, children: [_profileCard(profile), _details(profile)]))]);
   Widget _profileCard(MatchProfile p) => Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: ClipRRect(borderRadius: BorderRadius.circular(24), child: LayoutBuilder(builder: (context, box) => Stack(fit: StackFit.expand, children: [ProfilePhoto(imageUrl: _imageUrl(p), blurred: p.blurPhotos && !p.matched), DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black.withValues(alpha: .22), Colors.transparent, Colors.black.withValues(alpha: .78)]))), Positioned(top: 14, left: 14, right: 14, child: Row(children: List.generate(3, (i) => Expanded(child: Container(height: 3, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(color: i == photo ? Colors.white : Colors.white.withValues(alpha: .38), borderRadius: BorderRadius.circular(4))))))), Positioned.fill(child: Row(children: [Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => photo = (photo + 2) % 3))), Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => photo = (photo + 1) % 3)))])), Positioned(top: 30, left: 16, child: Wrap(spacing: 7, children: [if (p.verified) const _Badge(Icons.verified, 'Identity verified', Palette.gold), const _Badge(Icons.circle, 'Active recently', Palette.emerald)])), Positioned(top: 30, right: 15, child: _Badge(Icons.favorite, '${p.compatibility}% match', Palette.ivory, dark: true)), Positioned(left: 20, right: 20, bottom: 99, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${p.name}, ${p.age}', style: const TextStyle(color: Colors.white, fontSize: 31, fontWeight: FontWeight.w800)), const SizedBox(height: 5), Row(children: [const Icon(Icons.location_on, color: Colors.white, size: 15), Text(' ${p.city} · 4 km  ·  ${p.profession}', style: const TextStyle(color: Colors.white, fontSize: 13))]), const SizedBox(height: 12), Text('“${p.prompt}”', maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 15, fontStyle: FontStyle.italic))])), Positioned(left: 10, right: 10, bottom: 13, child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [_DockAction(icon: Icons.replay, label: 'Rewind', onTap: rewind), _DockAction(icon: Icons.close, label: 'Pass', onTap: () => move(false)), _DockAction(icon: Icons.chat_bubble_outline, label: 'Compliment', onTap: () => _compliment(p)), _DockAction(icon: Icons.favorite, label: 'Like', onTap: () => move(true))]))]))));

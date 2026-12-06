@@ -86,8 +86,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _updateSetting(String key, bool value, void Function() update) async {
     setState(update);
     if (!hasSupabase) return;
-    try { await humraazBackend.saveProfile({key: value}); } catch (_) {
-      if (mounted) { setState(() { if (key == 'blur_photos') blur = !value; if (key == 'paused') paused = !value; }); _message('Could not save this setting. Please try again.'); }
+    try { await humraazBackend.saveProfile({key: value}); } catch (error) {
+      if (mounted) { setState(() { if (key == 'blur_photos') blur = !value; if (key == 'paused') paused = !value; }); _message('Could not save this setting: $error'); }
     }
   }
 

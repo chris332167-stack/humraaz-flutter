@@ -48,6 +48,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     setState(() { messages.insert(0, _Message(text, true)); typing = true; input.clear(); });
     String? aiReply;
+    Object? sendFailure;
     try {
       if (widget.threadId != null && hasSupabase) {
         await humraazBackend.sendMessage(threadId: widget.threadId!, content: text);
@@ -62,7 +63,17 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     } catch (error) {
       voiceReplyPending = false;
-      if (mounted && widget.threadId != null) _notice('Message could not be sent: $error');
+      sendFailure = error;
+    }
+    if (sendFailure != null && hasSupabase) {
+      if (mounted) {
+        setState(() => typing = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Message could not be sent: $sendFailure'),
+          action: SnackBarAction(label: 'Retry', onPressed: () { send(text, voiceMessage); }),
+        ));
+      }
+      return;
     }
     if (widget.threadId != null) {
       if (mounted) setState(() => typing = false);
@@ -134,6 +145,12 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  bool _voiceMatchesGender(Map<String, dynamic> voice) {
+    final description = '${voice['gender'] ?? ''} ${voice['name'] ?? ''}'.toLowerCase();
+    if (voiceGender == 'female') return description.contains('female');
+    return description.contains('male') && !description.contains('female');
+  }
+
   Future<void> _configureVoice() async {
     try {
       final profile = await humraazBackend.loadOwnProfile();
@@ -143,15 +160,13 @@ class _ChatScreenState extends State<ChatScreen> {
       final voices = rawVoices is List
           ? rawVoices.whereType<Map>().map((voice) => Map<String, dynamic>.from(voice)).toList()
           : <Map<String, dynamic>>[];
+      final genderMatched = voices.where(_voiceMatchesGender).toList();
+      final candidates = genderMatched.isNotEmpty ? genderMatched : voices;
       final locales = ['ur-pk', 'en-pk', 'ur-in', 'en-in', 'en-gb', 'en-us'];
       for (final locale in locales) {
-        final inLocale = voices.where((voice) => '${voice['locale'] ?? ''}'.toLowerCase().replaceAll('_', '-') == locale).toList();
+        final inLocale = candidates.where((voice) => '${voice['locale'] ?? ''}'.toLowerCase().replaceAll('_', '-') == locale).toList();
         if (inLocale.isEmpty) continue;
-        final genderMatch = inLocale.where((voice) {
-          final description = '${voice['gender'] ?? ''} ${voice['name'] ?? ''}'.toLowerCase();
-          return description.contains(voiceGender);
-        });
-        final selected = genderMatch.isNotEmpty ? genderMatch.first : inLocale.first;
+        final selected = inLocale.first;
         await tts.setLanguage('${selected['locale']}');
         await tts.setVoice({'name': '${selected['name']}', 'locale': '${selected['locale']}'});
         voiceReady = true;

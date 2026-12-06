@@ -14,6 +14,8 @@ class InboxScreen extends StatefulWidget {
 
 class _InboxScreenState extends State<InboxScreen> {
   List<Map<String, String>> threads = demoThreads.map((row) => row.map((key, value) => MapEntry(key, value))).toList();
+  bool loading = false;
+  String? loadError;
 
   @override
   void initState() {
@@ -23,19 +25,24 @@ class _InboxScreenState extends State<InboxScreen> {
 
   Future<void> _loadThreads() async {
     if (!hasSupabase || supabaseClient?.auth.currentUser == null) return;
+    setState(() { loading = true; loadError = null; });
     try {
       final rows = await humraazBackend.loadThreads();
-      if (!mounted || rows.isEmpty) return;
+      if (!mounted) return;
       setState(() {
         threads = rows.map((row) => {
           'id': '${row['id'] ?? ''}',
           'name': '${row['other_user_name'] ?? row['name'] ?? 'Your match'}',
           'message': '${row['last_message'] ?? ''}',
-          'time': '${row['updated_at'] ?? ''}',
+          'time': '${row['updated_at'] ?? row['created_at'] ?? ''}',
           'image': '${row['photo_url'] ?? ''}',
         }).toList();
       });
-    } catch (_) {}
+    } catch (error) {
+      if (mounted) setState(() => loadError = error.toString());
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   void _openThread(Map<String, String> thread) {
@@ -75,17 +82,25 @@ class _InboxScreenState extends State<InboxScreen> {
             ]))),
           ),
           const Padding(padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4), child: Text('Messages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
-          Expanded(child: ListView(children: threads.map((thread) => ListTile(
-            onTap: () => _openThread(thread),
-            leading: CircleAvatar(
-              backgroundImage: thread['image']!.startsWith('http') ? CachedNetworkImageProvider(thread['image']!) : null,
-              backgroundColor: Palette.sage,
-              child: thread['image']!.startsWith('http') ? null : const Icon(Icons.person, color: Palette.emerald),
-            ),
-            title: Text(thread['name']!, style: const TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: Text(thread['message']!, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: Text(thread['time']!, style: const TextStyle(fontSize: 11, color: Palette.muted)),
-          )).toList())),
+          Expanded(
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : loadError != null
+                    ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Inbox could not load: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadThreads, icon: const Icon(Icons.refresh), label: const Text('Retry'))])))
+                    : threads.isEmpty
+                        ? const Center(child: Text('No conversations yet.'))
+                        : ListView(children: threads.map((thread) => ListTile(
+                            onTap: () => _openThread(thread),
+                            leading: CircleAvatar(
+                              backgroundImage: thread['image']!.startsWith('http') ? CachedNetworkImageProvider(thread['image']!) : null,
+                              backgroundColor: Palette.sage,
+                              child: thread['image']!.startsWith('http') ? null : const Icon(Icons.person, color: Palette.emerald),
+                            ),
+                            title: Text(thread['name']!, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            subtitle: Text(thread['message']!, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            trailing: Text(thread['time']!, style: const TextStyle(fontSize: 11, color: Palette.muted)),
+                          )).toList()),
+          ),
         ],
       );
 }

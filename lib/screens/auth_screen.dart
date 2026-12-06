@@ -168,6 +168,15 @@ class _AuthScreenState extends State<AuthScreen> {
                           duration: const Duration(milliseconds: 220),
                           child: Text(signup ? 'Create your private account' : 'Welcome back', key: ValueKey(signup), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
                         ),
+                        const SizedBox(height: 5),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          child: Text(
+                            signup ? 'Begin a private, intentional introduction.' : 'Sign in to continue your Humraaz journey.',
+                            key: ValueKey('subtitle-$signup'),
+                            style: const TextStyle(fontSize: 13, color: Palette.muted),
+                          ),
+                        ),
                         const SizedBox(height: 14),
                         if (errorMessage != null) ...[
                           _AuthErrorBanner(message: errorMessage!, busy: busy, onRetry: retryAction ?? submit, onDismiss: () => setState(() { errorMessage = null; retryAction = null; })),

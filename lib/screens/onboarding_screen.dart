@@ -12,7 +12,7 @@ class OnboardingScreen extends StatefulWidget { const OnboardingScreen({super.ke
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final page = PageController(); final fields = List.generate(11, (_) => TextEditingController());
   final prompts = ['My ideal Sunday in Lahore is…', 'A non-negotiable value in my home…', 'A little thing that makes me happy…'];
-  int step = 0; String gender = ''; String city = cities.first; DateTime? dob; bool wali = false, halal = true; XFile? selfie; List<XFile> photos = []; final answers = <String, dynamic>{};
+  int step = 0; String gender = ''; String city = cities.first; DateTime? dob; bool wali = false, halal = true, saving = false; XFile? selfie; List<XFile> photos = []; final answers = <String, dynamic>{};
   final titles = ['What should we call you?', 'When is your birthday?', 'Where do your roots lead?', 'What keeps you grounded?', 'What does a future look like?', 'Share a little of your story', 'Bring your profile to life'];
   @override void initState() { super.initState(); final value = supabaseClient?.auth.currentUser?.userMetadata?['full_name']; if (value is String && value.trim().isNotEmpty) { final parts = value.trim().split(RegExp(r'\s+')); fields[0].text = parts.first; if (parts.length > 1) fields[1].text = parts.skip(1).join(' '); } }
   Future<void> next() async {
@@ -26,6 +26,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
     if (photos.length < 3) return _error('Add at least 3 photos to continue.');
     if (hasSupabase) {
+      setState(() => saving = true);
       try {
         await humraazBackend.saveOnboardingProfile(
           values: {
@@ -53,6 +54,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       } catch (error) {
         _error(_errorMessage(error));
         return;
+      } finally {
+        if (mounted) setState(() => saving = false);
       }
     }
     if (mounted) context.go('/home');
@@ -71,10 +74,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     } catch (_) {}
     return error.toString();
   }
-  Future<void> pickPhotos() async { try { final picked = await ImagePicker().pickMultiImage(imageQuality: 82); if (picked.isNotEmpty && mounted) setState(() => photos = [...photos, ...picked].take(6).toList()); } catch (_) { if (mounted) _error('Photo access was unavailable. Allow photo access in your device settings and try again.'); } }
-  Future<void> captureSelfie() async { try { final image = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 88); if (image != null && mounted) setState(() => selfie = image); } catch (_) { if (mounted) _error('Camera access was unavailable. Allow camera access in your device settings and try again.'); } }
+  Future<void> pickPhotos() async { try { final picked = await ImagePicker().pickMultiImage(imageQuality: 82); if (picked.isNotEmpty && mounted) setState(() => photos = [...photos, ...picked].take(6).toList()); } catch (error) { if (mounted) _error(_errorMessage(error)); } }
+  Future<void> captureSelfie() async { try { final image = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 88); if (image != null && mounted) setState(() => selfie = image); } catch (error) { if (mounted) _error(_errorMessage(error)); } }
   @override void dispose() { page.dispose(); for (final field in fields) { field.dispose(); } super.dispose(); }
-  @override Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Column(children: [Padding(padding: const EdgeInsets.fromLTRB(12, 8, 22, 8), child: Row(children: [IconButton(onPressed: step == 0 ? () => context.pop() : () { setState(() => step--); page.previousPage(duration: const Duration(milliseconds: 240), curve: Curves.easeOut); }, icon: const Icon(Icons.arrow_back)), Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: (step + 1) / 7, minHeight: 5, color: Palette.emerald, backgroundColor: Palette.sage))), const SizedBox(width: 12), Text('${step + 1}/7', style: const TextStyle(color: Palette.muted))])), Expanded(child: PageView(controller: page, physics: const NeverScrollableScrollPhysics(), children: List.generate(7, _buildStep))), Padding(padding: const EdgeInsets.fromLTRB(22, 8, 22, 18), child: SizedBox(width: double.infinity, height: 54, child: FilledButton(onPressed: next, style: FilledButton.styleFrom(backgroundColor: Palette.emerald, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))), child: Text(step == 6 ? 'Finish my profile' : 'Continue'))))])));
+  @override Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Column(children: [Padding(padding: const EdgeInsets.fromLTRB(12, 8, 22, 8), child: Row(children: [IconButton(onPressed: step == 0 ? () => context.pop() : () { setState(() => step--); page.previousPage(duration: const Duration(milliseconds: 240), curve: Curves.easeOut); }, icon: const Icon(Icons.arrow_back)), Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: (step + 1) / 7, minHeight: 5, color: Palette.emerald, backgroundColor: Palette.sage))), const SizedBox(width: 12), Text('${step + 1}/7', style: const TextStyle(color: Palette.muted))])), Expanded(child: PageView(controller: page, physics: const NeverScrollableScrollPhysics(), children: List.generate(7, _buildStep))), Padding(padding: const EdgeInsets.fromLTRB(22, 8, 22, 18), child: SizedBox(width: double.infinity, height: 54, child: FilledButton(onPressed: saving ? null : next, style: FilledButton.styleFrom(backgroundColor: Palette.emerald, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))), child: saving ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : Text(step == 6 ? 'Finish my profile' : 'Continue'))))])));
   Widget _buildStep(int index) => SingleChildScrollView(padding: const EdgeInsets.fromLTRB(24, 26, 24, 30), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(titles[index], style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w800, height: 1.2)), const SizedBox(height: 8), Text(['We’ll use your first name on your profile.', 'You must be 18 or older to join.', 'Help us find the right community for you.', 'Share only what feels comfortable.', 'A few thoughtful details help with compatibility.', 'Let people see the person behind your profile.', 'Choose photos that feel like you.'][index], style: const TextStyle(color: Palette.muted)), const SizedBox(height: 27), ..._content(index)]));
   List<Widget> _content(int i) => switch (i) {
     0 => [TextField(controller: fields[0], textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'First name')), const SizedBox(height: 12), TextField(controller: fields[1], textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Last name')), const SizedBox(height: 20), const Text('I am', style: TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 10), Wrap(spacing: 10, children: ['Male', 'Female'].map((v) => ChoiceChip(label: Text(v), selected: gender == v, onSelected: (_) => setState(() => gender = v))).toList())],
