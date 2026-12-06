@@ -6,6 +6,10 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Humraaz uses your camera to capture a live selfie for profile verification.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Humraaz uses your microphone for voice messages and spoken replies.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Humraaz converts your spoken message into text before sending it.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

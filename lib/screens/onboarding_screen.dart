@@ -14,13 +14,63 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final prompts = ['My ideal Sunday in Lahore is…', 'A non-negotiable value in my home…', 'A little thing that makes me happy…'];
   int step = 0; String gender = ''; String city = cities.first; DateTime? dob; bool wali = false, halal = true; XFile? selfie; List<XFile> photos = []; final answers = <String, dynamic>{};
   final titles = ['What should we call you?', 'When is your birthday?', 'Where do your roots lead?', 'What keeps you grounded?', 'What does a future look like?', 'Share a little of your story', 'Bring your profile to life'];
+  @override void initState() { super.initState(); final value = supabaseClient?.auth.currentUser?.userMetadata?['full_name']; if (value is String && value.trim().isNotEmpty) { final parts = value.trim().split(RegExp(r'\s+')); fields[0].text = parts.first; if (parts.length > 1) fields[1].text = parts.skip(1).join(' '); } }
   Future<void> next() async {
     if (step == 0 && (fields[0].text.trim().isEmpty || fields[1].text.trim().isEmpty || gender.isEmpty)) return _error('Add your name and choose a gender.');
     if (step == 1 && (dob == null || DateTime.now().difference(dob!).inDays < 6574)) return _error('Please choose a date confirming you are 18 or older.');
     if (step == 5 && fields[8].text.trim().length < 45) return _error('Your bio needs at least 45 characters.');
-    if (step < 6) { setState(() => step++); await page.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic); } else if (photos.length < 3) { _error('Add at least 3 photos to continue.'); } else { if (hasSupabase) { try { await humraazBackend.saveProfile({'first_name': fields[0].text.trim(), 'last_name': fields[1].text.trim(), 'gender': gender.toLowerCase(), 'date_of_birth': DateFormat('yyyy-MM-dd').format(dob!), 'city': city, 'height_cm': int.tryParse(fields[2].text) ?? ((int.tryParse(fields[9].text) ?? 0) * 30.48 + (int.tryParse(fields[10].text) ?? 0) * 2.54).round(), 'caste': fields[3].text.trim(), 'profession': fields[4].text.trim(), 'bio': fields[8].text.trim(), 'prompts': [fields[5].text, fields[6].text, fields[7].text], 'sect': answers['sect'], 'prayer_frequency': answers['prayer_frequency'], 'halal_habits': halal, 'education': answers['education'], 'marriage_timeline': answers['marriage_timeline'], 'family_type': answers['family_type'], 'wali_mode': wali}); } catch (_) { _error('Could not save your profile. Please try again.'); return; } } if (mounted) context.go('/home'); }
+    if (step < 6) {
+      setState(() => step++);
+      await page.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+      return;
+    }
+    if (photos.length < 3) return _error('Add at least 3 photos to continue.');
+    if (hasSupabase) {
+      try {
+        await humraazBackend.saveOnboardingProfile(
+          values: {
+            'first_name': fields[0].text.trim(),
+            'last_name': fields[1].text.trim(),
+            'gender': gender.toLowerCase(),
+            'date_of_birth': DateFormat('yyyy-MM-dd').format(dob!),
+            'city': city,
+            'height_cm': int.tryParse(fields[2].text) ?? ((int.tryParse(fields[9].text) ?? 0) * 30.48 + (int.tryParse(fields[10].text) ?? 0) * 2.54).round(),
+            'caste': fields[3].text.trim(),
+            'profession': fields[4].text.trim(),
+            'bio': fields[8].text.trim(),
+            'prompts': [fields[5].text, fields[6].text, fields[7].text],
+            'sect': answers['sect'],
+            'prayer_frequency': answers['prayer_frequency'],
+            'halal_habits': halal,
+            'education': answers['education'],
+            'marriage_timeline': answers['marriage_timeline'],
+            'family_type': answers['family_type'],
+            'wali_mode': wali,
+          },
+          photos: photos,
+          selfie: selfie,
+        );
+      } catch (error) {
+        _error(_errorMessage(error));
+        return;
+      }
+    }
+    if (mounted) context.go('/home');
   }
   void _error(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  String _errorMessage(Object error) {
+    final dynamic failure = error;
+    try {
+      final dynamic message = failure.message;
+      if (message is String && message.trim().isNotEmpty) {
+        final details = <String>[message.trim()];
+        try { final dynamic value = failure.details; if (value is String && value.trim().isNotEmpty) details.add(value.trim()); } catch (_) {}
+        try { final dynamic value = failure.hint; if (value is String && value.trim().isNotEmpty) details.add(value.trim()); } catch (_) {}
+        return details.join('\n');
+      }
+    } catch (_) {}
+    return error.toString();
+  }
   Future<void> pickPhotos() async { try { final picked = await ImagePicker().pickMultiImage(imageQuality: 82); if (picked.isNotEmpty && mounted) setState(() => photos = [...photos, ...picked].take(6).toList()); } catch (_) { if (mounted) _error('Photo access was unavailable. Allow photo access in your device settings and try again.'); } }
   Future<void> captureSelfie() async { try { final image = await ImagePicker().pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, imageQuality: 88); if (image != null && mounted) setState(() => selfie = image); } catch (_) { if (mounted) _error('Camera access was unavailable. Allow camera access in your device settings and try again.'); } }
   @override void dispose() { page.dispose(); for (final field in fields) { field.dispose(); } super.dispose(); }
