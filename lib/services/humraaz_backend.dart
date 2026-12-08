@@ -225,6 +225,7 @@ class HumraazBackend {
       final profile = byId[otherId];
       thread['other_user_id'] = otherId;
       thread['other_user_name'] = profile?['display_name'] ?? profile?['first_name'] ?? 'Your match';
+      thread['other_user_gender'] = profile?['gender'] ?? '';
       thread['photo_url'] = profile?['photo_url'] ?? profile?['avatar_url'] ?? '';
       final latest = await _client.from('chat_messages').select('body,created_at').eq('thread_id', thread['id']).order('created_at', ascending: false).limit(1);
       if (latest.isNotEmpty) thread['last_message'] = latest.first['body'];

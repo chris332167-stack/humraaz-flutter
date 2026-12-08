@@ -18,7 +18,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Map<String, dynamic> profile = {};
   String? profileError;
   bool get isAdmin => supabaseClient?.auth.currentUser?.email?.toLowerCase() == adminEmail;
-  String get planLabel => '${profile['plan'] ?? 'free'}'.toLowerCase() == 'free' ? 'Basic' : '${profile['plan']}'.toString().toUpperCase();
+  String get planLabel {
+    final plan = '${profile['plan'] ?? 'free'}';
+    return plan.toLowerCase() == 'free' ? 'Basic' : plan.toUpperCase();
+  }
 
   @override
   void initState() { super.initState(); _loadProfile(); }

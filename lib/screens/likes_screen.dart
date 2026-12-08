@@ -37,17 +37,17 @@ class _LikesScreenState extends State<LikesScreen> {
       if (!mounted) return;
       setState(() {
         final liveProfiles = profilesRows.map((row) {
-          final image = row['photo_url'] ?? row['avatar_url'] ?? 'photo-1534528741775-53994a69daeb';
+          final image = row['photo_url'] ?? row['avatar_url'] ?? '';
           final id = '${row['id'] ?? ''}';
           final birth = DateTime.tryParse('${row['date_of_birth'] ?? ''}');
           final age = row['age'] is int ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
-          return MatchProfile(id: id, name: '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? 'New Humraaz member'}', age: age, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id));
+          return MatchProfile(id: id, name: '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? 'New Humraaz member'}', age: age, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? row['about'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id), details: row);
         }).toList();
-        visible = selected == 2 ? liveProfiles : [...profiles, ...liveProfiles];
+        visible = [...profiles, ...liveProfiles];
       });
     } catch (error) {
       if (mounted) {
-        setState(() { loadError = null; if (selected != 2) visible = profiles; });
+        setState(() { loadError = null; visible = profiles; });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Live likes could not refresh: ${humraazErrorMessage(error)}. Starter profiles remain available.')));
       }
     } finally {
@@ -62,24 +62,23 @@ class _LikesScreenState extends State<LikesScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Padding(padding: EdgeInsets.fromLTRB(20, 15, 20, 3), child: Text('Likes & matches', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800))),
-          const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Meaningful connections start here', style: TextStyle(color: Palette.muted))),
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Starter previews are marked; live likes stay real', style: TextStyle(color: Palette.muted))),
           const SizedBox(height: 14),
           SizedBox(height: 42, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14), children: List.generate(tabs.length, (i) => Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: ChoiceChip(label: Text(tabs[i]), selected: selected == i, selectedColor: Palette.sage, onSelected: (_) { setState(() { selected = i; }); _loadSelected(); }),
           )))),
+          if (loading) const LinearProgressIndicator(minHeight: 2),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : loadError != null
-                    ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Could not load this list: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadSelected, icon: const Icon(Icons.refresh), label: const Text('Retry'))])))
-                    : visible.isEmpty
-                        ? const Center(child: Text('No profiles here yet.'))
-                        : GridView.builder(
+            child: loadError != null
+                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Could not load this list: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadSelected, icon: const Icon(Icons.refresh), label: const Text('Retry'))])))
+                : visible.isEmpty
+                    ? const Center(child: Text('No profiles here yet.'))
+                    : GridView.builder(
                             padding: const EdgeInsets.all(14),
                             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: .67),
                             itemCount: visible.length,
-                            itemBuilder: (context, i) => _LikeCard(profile: visible[i], onHello: () => _openChat(visible[i]), onUnlike: () => _confirmUnlike(context, visible[i].id)),
+                            itemBuilder: (context, i) => _LikeCard(profile: visible[i], onHello: () => _openChat(visible[i]), canUnlike: selected != 0 && !visible[i].id.startsWith('seed-'), onUnlike: () => _confirmUnlike(context, visible[i].id)),
                           ),
           ),
         ],
@@ -87,14 +86,16 @@ class _LikesScreenState extends State<LikesScreen> {
 
   Future<void> _openChat(MatchProfile profile) async {
     if (!hasSupabase || profile.id.isEmpty || profile.id.startsWith('seed-')) {
-      if (mounted) context.push('/chat/${Uri.encodeComponent(profile.name)}');
+      if (mounted) context.push('/chat/${Uri.encodeComponent(profile.name)}?gender=female');
       return;
     }
     try {
       final threadId = await humraazBackend.getOrCreateThread(profile.id);
-      if (mounted) context.push('/chat/${Uri.encodeComponent(profile.name)}?threadId=${Uri.encodeQueryComponent(threadId)}&profileId=${Uri.encodeQueryComponent(profile.id)}');
+      final gender = '${profile.details['gender'] ?? ''}';
+      final genderQuery = gender.isEmpty ? '' : '&gender=${Uri.encodeQueryComponent(gender)}';
+      if (mounted) context.push('/chat/${Uri.encodeComponent(profile.name)}?threadId=${Uri.encodeQueryComponent(threadId)}&profileId=${Uri.encodeQueryComponent(profile.id)}$genderQuery');
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open conversation: $error'), action: SnackBarAction(label: 'Retry', onPressed: () { _openChat(profile); })));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open conversation: ${humraazErrorMessage(error)}'), action: SnackBarAction(label: 'Retry', onPressed: () { _openChat(profile); })));
     }
   }
 
@@ -109,7 +110,7 @@ class _LikesScreenState extends State<LikesScreen> {
       if (profileId.isNotEmpty && !profileId.startsWith('seed-') && hasSupabase) await humraazBackend.removeLike(profileId);
       if (context.mounted) setState(() => visible.removeWhere((profile) => profile.id == profileId));
     } catch (error) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not remove like: $error'), action: SnackBarAction(label: 'Retry', onPressed: () { _confirmUnlike(context, profileId); })));
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not remove like: ${humraazErrorMessage(error)}'), action: SnackBarAction(label: 'Retry', onPressed: () { _confirmUnlike(context, profileId); })));
       return;
     }
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile removed from likes.')));
@@ -119,20 +120,22 @@ class _LikesScreenState extends State<LikesScreen> {
 class _LikeCard extends StatelessWidget {
   final MatchProfile profile;
   final VoidCallback onHello, onUnlike;
-  const _LikeCard({required this.profile, required this.onHello, required this.onUnlike});
+  final bool canUnlike;
+  const _LikeCard({required this.profile, required this.onHello, required this.onUnlike, required this.canUnlike});
 
   @override
   Widget build(BuildContext context) => ClipRRect(
         borderRadius: BorderRadius.circular(20),
         child: Stack(fit: StackFit.expand, children: [
-          ProfilePhoto(imageUrl: profile.image.startsWith('http') ? profile.image : 'https://images.unsplash.com/${profile.image}?auto=format&fit=crop&w=500&q=80', blurred: profile.blurPhotos && !profile.matched),
+          ProfilePhoto(imageUrl: profile.image.isEmpty || profile.image.startsWith('http') ? profile.image : 'https://images.unsplash.com/${profile.image}?auto=format&fit=crop&w=500&q=80', blurred: profile.blurPhotos && !profile.matched),
           const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.center, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black87]))),
+          if (profile.id.startsWith('seed-')) Positioned(top: 10, left: 10, child: Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)), child: const Text('Starter preview', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)))),
           Positioned(left: 11, right: 11, bottom: 10, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${profile.name}, ${profile.age}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
             Text(profile.city, style: const TextStyle(color: Colors.white70)),
             const SizedBox(height: 7),
-            SizedBox(width: double.infinity, height: 35, child: FilledButton(onPressed: onHello, style: FilledButton.styleFrom(backgroundColor: Palette.emerald, padding: EdgeInsets.zero), child: const Text('Say hello →', style: TextStyle(fontSize: 12)))),
-            Align(alignment: Alignment.centerRight, child: TextButton(onPressed: onUnlike, style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: Colors.white), child: const Text('Unlike'))),
+            SizedBox(width: double.infinity, height: 35, child: FilledButton(onPressed: onHello, style: FilledButton.styleFrom(backgroundColor: Palette.emerald, padding: EdgeInsets.zero), child: Text(profile.id.startsWith('seed-') ? 'Preview chat →' : 'Say hello →', style: const TextStyle(fontSize: 12)))),
+            if (canUnlike) Align(alignment: Alignment.centerRight, child: TextButton(onPressed: onUnlike, style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: Colors.white), child: const Text('Unlike'))),
           ])),
         ]),
       );
@@ -164,10 +167,12 @@ class _MatchOverlayState extends State<_MatchOverlay> {
       await humraazBackend.sendMessage(threadId: threadId, content: message.text.trim().isEmpty ? 'Assalam-o-Alaikum!' : message.text.trim());
       if (!mounted) return;
       final router = GoRouter.of(context);
+      final gender = '${widget.profile.details['gender'] ?? ''}';
+      final genderQuery = gender.isEmpty ? '' : '&gender=${Uri.encodeQueryComponent(gender)}';
       Navigator.pop(context);
-      router.push('/chat/${Uri.encodeComponent(widget.profile.name)}?threadId=${Uri.encodeQueryComponent(threadId)}&profileId=${Uri.encodeQueryComponent(widget.profile.id)}');
+      router.push('/chat/${Uri.encodeComponent(widget.profile.name)}?threadId=${Uri.encodeQueryComponent(threadId)}&profileId=${Uri.encodeQueryComponent(widget.profile.id)}$genderQuery');
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send greeting: $error'), action: SnackBarAction(label: 'Retry', onPressed: _sendGreeting)));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send greeting: ${humraazErrorMessage(error)}'), action: SnackBarAction(label: 'Retry', onPressed: _sendGreeting)));
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -179,7 +184,7 @@ class _MatchOverlayState extends State<_MatchOverlay> {
           const Icon(Icons.auto_awesome, color: Palette.gold, size: 42), const SizedBox(height: 16),
           const Text('It’s a match!', style: TextStyle(color: Colors.white, fontSize: 35, fontWeight: FontWeight.w800)),
           const Text('A beautiful beginning, inshaAllah.', style: TextStyle(color: Colors.white70)), const SizedBox(height: 30),
-          CircleAvatar(radius: 72, backgroundImage: CachedNetworkImageProvider(widget.profile.image.startsWith('http') ? widget.profile.image : 'https://images.unsplash.com/${widget.profile.image}?auto=format&fit=crop&w=500&q=80')),
+          CircleAvatar(radius: 72, backgroundColor: Palette.sage, backgroundImage: widget.profile.image.isEmpty ? null : CachedNetworkImageProvider(widget.profile.image.startsWith('http') ? widget.profile.image : 'https://images.unsplash.com/${widget.profile.image}?auto=format&fit=crop&w=500&q=80'), child: widget.profile.image.isEmpty ? const Icon(Icons.person, size: 65, color: Palette.emerald) : null),
           const SizedBox(height: 25), TextField(controller: message, decoration: const InputDecoration(filled: true, fillColor: Colors.white, hintText: 'Say Assalam-o-Alaikum')),
           const SizedBox(height: 12), SizedBox(width: double.infinity, child: FilledButton(onPressed: sending ? null : _sendGreeting, child: sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Send a greeting'))),
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep discovering', style: TextStyle(color: Colors.white))),

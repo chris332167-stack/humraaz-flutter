@@ -15,15 +15,17 @@ class ProfilePhoto extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
         fit: StackFit.expand,
         children: [
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: blurred ? 18 : 0, sigmaY: blurred ? 18 : 0),
-            child: CachedNetworkImage(
-              imageUrl: imageUrl,
-              fit: fit,
-              placeholder: (_, __) => Container(color: Palette.sage),
-              errorWidget: (_, __, ___) => Container(color: Palette.sage, child: const Icon(Icons.person, size: 70, color: Palette.emerald)),
-            ),
-          ),
+          imageUrl.isEmpty
+              ? Container(color: Palette.sage, child: const Icon(Icons.person, size: 70, color: Palette.emerald))
+              : ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: blurred ? 18 : 0, sigmaY: blurred ? 18 : 0),
+                  child: CachedNetworkImage(
+                    imageUrl: imageUrl,
+                    fit: fit,
+                    placeholder: (_, __) => Container(color: Palette.sage),
+                    errorWidget: (_, __, ___) => Container(color: Palette.sage, child: const Icon(Icons.person, size: 70, color: Palette.emerald)),
+                  ),
+                ),
           if (blurred)
             Positioned(
               top: 10,

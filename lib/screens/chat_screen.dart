@@ -12,7 +12,8 @@ class ChatScreen extends StatefulWidget {
   final String name;
   final String? threadId;
   final String? otherUserId;
-  const ChatScreen({super.key, required this.name, this.threadId, this.otherUserId});
+  final String? profileGender;
+  const ChatScreen({super.key, required this.name, this.threadId, this.otherUserId, this.profileGender});
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
@@ -148,9 +149,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _configureVoice() async {
     try {
+      final hintedGender = widget.profileGender?.toLowerCase();
       final gender = widget.otherUserId == null
-          ? '${(await humraazBackend.loadOwnProfile())?['gender'] ?? ''}'.toLowerCase()
-          : await humraazBackend.loadVoiceGender(widget.otherUserId!);
+          ? (hintedGender ?? '${(await humraazBackend.loadOwnProfile())?['gender'] ?? ''}').toLowerCase()
+          : hintedGender == 'male' || hintedGender == 'female'
+              ? hintedGender
+              : await humraazBackend.loadVoiceGender(widget.otherUserId!);
       if (gender == 'male' || gender == 'female') voiceGender = gender!;
     } catch (_) {}
     final profileId = widget.otherUserId ?? supabaseClient?.auth.currentUser?.id ?? widget.name;
@@ -195,7 +199,7 @@ class _ChatScreenState extends State<ChatScreen> {
               Navigator.pop(sheetContext);
               if (widget.otherUserId == null) { _notice('This preview conversation has no profile account to block.'); return; }
               try { await humraazBackend.blockUser(widget.otherUserId!); if (mounted) _notice('Profile blocked. You can manage blocked users in Profile.'); }
-              catch (error) { if (mounted) _notice('Could not block this profile: $error'); }
+              catch (error) { if (mounted) _notice('Could not block this profile: ${humraazErrorMessage(error)}'); }
             }),
             ListTile(leading: const Icon(Icons.flag_outlined), title: const Text('Report profile'), onTap: () async {
               Navigator.pop(sheetContext);
@@ -205,7 +209,7 @@ class _ChatScreenState extends State<ChatScreen> {
               controller.dispose();
               if (reason == null || reason.trim().length < 3) { if (reason != null) _notice('Please enter at least 3 characters so the report can be reviewed.'); return; }
               try { await humraazBackend.reportUser(widget.otherUserId!, reason); if (mounted) _notice('Report submitted to Humraaz for review.'); }
-              catch (error) { if (mounted) _notice('Could not submit report: $error'); }
+              catch (error) { if (mounted) _notice('Could not submit report: ${humraazErrorMessage(error)}'); }
             }),
           ]),
         ),
@@ -249,7 +253,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       final rows = snapshot.data ?? [];
                       final currentUserId = supabaseClient?.auth.currentUser?.id;
                       final items = rows.map((row) => _Message('${row['body'] ?? row['content'] ?? row['message'] ?? ''}', '${row['sender_id'] ?? ''}' == currentUserId)).toList().reversed.toList();
-                      if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Unable to load this conversation: ${snapshot.error}', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Retry'))])));
+                      if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Unable to load this conversation: ${humraazErrorMessage(snapshot.error!)}', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Retry'))])));
                       for (final row in rows.reversed) {
                         final id = '${row['id'] ?? ''}';
                         final senderId = '${row['sender_id'] ?? ''}';

@@ -34,6 +34,7 @@ class _InboxScreenState extends State<InboxScreen> {
           'id': '${row['id'] ?? ''}',
           'other_user_id': '${row['other_user_id'] ?? ''}',
           'name': '${row['other_user_name'] ?? row['name'] ?? 'Your match'}',
+          'gender': '${row['other_user_gender'] ?? ''}',
           'message': '${row['last_message'] ?? ''}',
           'time': '${row['updated_at'] ?? row['created_at'] ?? ''}',
           'image': '${row['photo_url'] ?? ''}',
@@ -55,7 +56,11 @@ class _InboxScreenState extends State<InboxScreen> {
     final id = thread['id'];
     final otherUserId = thread['other_user_id'];
     final profileQuery = otherUserId == null || otherUserId.isEmpty ? '' : '&profileId=${Uri.encodeQueryComponent(otherUserId)}';
-    final query = id == null || id.isEmpty ? '' : '?threadId=${Uri.encodeQueryComponent(id)}$profileQuery';
+    final gender = '${thread['gender'] ?? ''}';
+    final genderQuery = gender.isEmpty ? '' : '&gender=${Uri.encodeQueryComponent(gender)}';
+    final query = id != null && id.isNotEmpty
+        ? '?threadId=${Uri.encodeQueryComponent(id)}$profileQuery$genderQuery'
+        : gender.isEmpty ? '' : '?gender=${Uri.encodeQueryComponent(gender)}';
     context.push('/chat/${Uri.encodeComponent(thread['name'] ?? 'Your match')}$query');
   }
 
@@ -64,14 +69,14 @@ class _InboxScreenState extends State<InboxScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Padding(padding: EdgeInsets.fromLTRB(20, 15, 20, 3), child: Text('Your conversations', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800))),
-          const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('A little hello can mean a lot', style: TextStyle(color: Palette.muted))),
+          const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Starter previews and your real conversations', style: TextStyle(color: Palette.muted))),
           const SizedBox(height: 17),
           if (threads.isNotEmpty) SizedBox(height: 87, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 18), children: threads.take(4).map((thread) => GestureDetector(
             onTap: () => _openThread(thread),
             child: Padding(padding: const EdgeInsets.only(right: 14), child: Column(children: [
               Stack(children: [
                 CircleAvatar(radius: 27, backgroundImage: (thread['image'] ?? '').startsWith('http') ? CachedNetworkImageProvider(thread['image']!) : null, backgroundColor: Palette.sage, child: (thread['image'] ?? '').startsWith('http') ? null : const Icon(Icons.person, color: Palette.emerald)),
-                Positioned(right: 0, bottom: 0, child: Container(width: 12, height: 12, decoration: BoxDecoration(color: Palette.emerald, border: Border.all(color: Colors.white, width: 2), shape: BoxShape.circle))),
+                if (thread['id']?.isNotEmpty == true) Positioned(right: 0, bottom: 0, child: Container(width: 12, height: 12, decoration: BoxDecoration(color: Palette.emerald, border: Border.all(color: Colors.white, width: 2), shape: BoxShape.circle))),
               ]),
               const SizedBox(height: 5),
               Text(thread['name'] ?? 'Your match', style: const TextStyle(fontSize: 11)),
@@ -90,14 +95,13 @@ class _InboxScreenState extends State<InboxScreen> {
             ]))),
           ),
           const Padding(padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4), child: Text('Messages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17))),
+          if (loading) const LinearProgressIndicator(minHeight: 2),
           Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : loadError != null
-                    ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Inbox could not load: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadThreads, icon: const Icon(Icons.refresh), label: const Text('Retry'))])))
-                    : threads.isEmpty
-                        ? const Center(child: Text('No conversations yet.'))
-                        : ListView(children: threads.map((thread) => ListTile(
+            child: loadError != null
+                ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Inbox could not load: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadThreads, icon: const Icon(Icons.refresh), label: const Text('Retry'))])))
+                : threads.isEmpty
+                    ? const Center(child: Text('No conversations yet.'))
+                    : ListView(children: threads.map((thread) => ListTile(
                             onTap: () => _openThread(thread),
                             leading: CircleAvatar(
                               backgroundImage: thread['image']!.startsWith('http') ? CachedNetworkImageProvider(thread['image']!) : null,
