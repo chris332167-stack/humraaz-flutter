@@ -1,0 +1,1 @@
+ALTER TABLE public.blocked_users ENABLE ROW LEVEL SECURITY;

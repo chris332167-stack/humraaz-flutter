@@ -1,0 +1,1 @@
+CREATE POLICY likes_insert_owner ON public.likes FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id AND user_id <> liked_user_id);

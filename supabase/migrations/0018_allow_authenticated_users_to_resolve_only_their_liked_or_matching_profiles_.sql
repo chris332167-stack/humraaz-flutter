@@ -1,0 +1,1 @@
+GRANT EXECUTE ON FUNCTION public.connected_member_profiles(uuid[]) TO authenticated;

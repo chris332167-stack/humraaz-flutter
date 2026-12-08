@@ -1,0 +1,1 @@
+CREATE POLICY likes_select_participant ON public.likes FOR SELECT TO authenticated USING (auth.uid() = user_id OR auth.uid() = liked_user_id);

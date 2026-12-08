@@ -11,24 +11,28 @@ import '../widgets/profile_photo.dart';
 
 class DiscoverScreen extends StatefulWidget { const DiscoverScreen({super.key}); @override State<DiscoverScreen> createState() => _DiscoverScreenState(); }
 class _DiscoverScreenState extends State<DiscoverScreen> {
-  int index = 0, photo = 0; int? previous; RangeValues age = const RangeValues(21, 35); bool verified = false; String searchQuery = '', sectFilter = 'Any'; Set<String> selectedCities = {};
+  int index = 0, photo = 0; int? previous; RangeValues age = const RangeValues(21, 35); bool verified = false, loading = false, liking = false; String searchQuery = '', sectFilter = 'Any'; Set<String> selectedCities = {};
   List<MatchProfile> allProfiles = profiles;
   List<MatchProfile> visibleProfiles = profiles;
+  String? loadError;
   MatchProfile get profile => visibleProfiles.isEmpty ? profiles.first : visibleProfiles[index % visibleProfiles.length];
   @override void initState() { super.initState(); _loadProfiles(); }
   Future<void> _loadProfiles() async {
     if (!hasSupabase || supabaseClient?.auth.currentUser == null) return;
+    setState(() { loading = true; loadError = null; });
     try {
       final own = await humraazBackend.loadOwnProfile();
       final gender = own?['gender']?.toString().toLowerCase();
-      if (gender != 'male' && gender != 'female') return;
+      if (gender != 'male' && gender != 'female') throw StateError('Complete your profile and select a gender before discovering members.');
       final rows = await humraazBackend.discoverProfiles(oppositeGender: gender == 'male' ? 'female' : 'male');
-      if (!mounted || rows.isEmpty) return;
       final matchedIds = await humraazBackend.loadMatchedProfileIds();
+      if (!mounted) return;
       allProfiles = rows.map((row) => _fromRow(row, matchedIds)).toList();
       _applyFilters();
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Discover could not load profiles: $error')));
+      if (mounted) setState(() => loadError = error.toString());
+    } finally {
+      if (mounted) setState(() => loading = false);
     }
   }
   MatchProfile _fromRow(Map<String, dynamic> row, Set<String> matchedIds) {
@@ -37,26 +41,24 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final birth = DateTime.tryParse('${row['date_of_birth'] ?? ''}');
     final age = row['age'] is int ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
     final id = '${row['id'] ?? ''}';
-    return MatchProfile(id: id, name: '${row['first_name'] ?? row['name'] ?? 'Member'}', age: age, city: '${row['city'] ?? 'South Asia'}', profession: '${row['profession'] ?? 'Getting to know each other'}', sect: '${row['sect'] ?? 'Muslim'}', compatibility: 88, prompt: '${row['prompt'] ?? 'Tell me about what matters most to you.'}', bio: '${row['bio'] ?? ''}', image: '${photoUrl ?? 'photo-1534528741775-53994a69daeb'}', verified: row['verified'] == true, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id));
+    return MatchProfile(id: id, name: '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? 'Member'}', age: age, city: '${row['city'] ?? 'South Asia'}', profession: '${row['profession'] ?? 'Getting to know each other'}', sect: '${row['sect'] ?? 'Muslim'}', compatibility: 88, prompt: '${row['prompt'] ?? 'Tell me about what matters most to you.'}', bio: '${row['bio'] ?? ''}', image: '${photoUrl ?? 'photo-1534528741775-53994a69daeb'}', verified: row['verified'] == true, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id));
   }
   String _imageUrl(MatchProfile p) => p.image.startsWith('http') ? p.image : 'https://images.unsplash.com/${p.image}?auto=format&fit=crop&w=1000&q=85';
   Future<void> move(bool like) async {
-    if (visibleProfiles.isEmpty) return;
+    if (visibleProfiles.isEmpty || liking) return;
     HapticFeedback.mediumImpact();
     final current = profile;
     var mutual = false;
     if (like && current.id.isNotEmpty && hasSupabase) {
+      setState(() => liking = true);
       try {
         mutual = await humraazBackend.addLike(current.id);
       } catch (error) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Like could not be sent: $error'),
-            action: SnackBarAction(label: 'Retry', onPressed: () { move(true); }),
-          ));
-        }
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Like could not be sent: $error'), action: SnackBarAction(label: 'Retry', onPressed: () { move(true); })));
+        if (mounted) setState(() => liking = false);
         return;
       }
+      if (mounted) setState(() => liking = false);
     }
     if (!mounted) return;
     final unlocked = current.copyWith(matched: mutual || current.matched);
@@ -69,36 +71,47 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       index = (index + 1) % visibleProfiles.length;
       photo = 0;
     });
-    if (mutual) {
-      await showMatchCelebration(context, unlocked);
-    } else if (like) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A thoughtful like has been sent.')));
-    }
+    if (mutual) await showMatchCelebration(context, unlocked);
+    else if (like) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A thoughtful like has been sent.')));
   }
   void rewind() { if (previous != null) setState(() { index = previous!; previous = null; }); }
-  @override Widget build(BuildContext context) => Column(children: [Padding(padding: const EdgeInsets.fromLTRB(20, 8, 16, 12), child: Row(children: [const BrandLogo(width: 164, height: 48), const Spacer(), IconButton(onPressed: _filters, icon: const Icon(Icons.tune_rounded, color: Palette.emerald))])), Expanded(child: visibleProfiles.isEmpty ? const Center(child: Text('No profiles match these filters.')) : PageView(scrollDirection: Axis.vertical, children: [_profileCard(profile), _details(profile)]))]);
-  Widget _profileCard(MatchProfile p) => Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: ClipRRect(borderRadius: BorderRadius.circular(24), child: LayoutBuilder(builder: (context, box) => Stack(fit: StackFit.expand, children: [ProfilePhoto(imageUrl: _imageUrl(p), blurred: p.blurPhotos && !p.matched), DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black.withValues(alpha: .22), Colors.transparent, Colors.black.withValues(alpha: .78)]))), Positioned(top: 14, left: 14, right: 14, child: Row(children: List.generate(3, (i) => Expanded(child: Container(height: 3, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(color: i == photo ? Colors.white : Colors.white.withValues(alpha: .38), borderRadius: BorderRadius.circular(4))))))), Positioned.fill(child: Row(children: [Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => photo = (photo + 2) % 3))), Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => photo = (photo + 1) % 3)))])), Positioned(top: 30, left: 16, child: Wrap(spacing: 7, children: [if (p.verified) const _Badge(Icons.verified, 'Identity verified', Palette.gold), const _Badge(Icons.circle, 'Active recently', Palette.emerald)])), Positioned(top: 30, right: 15, child: _Badge(Icons.favorite, '${p.compatibility}% match', Palette.ivory, dark: true)), Positioned(left: 20, right: 20, bottom: 99, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${p.name}, ${p.age}', style: const TextStyle(color: Colors.white, fontSize: 31, fontWeight: FontWeight.w800)), const SizedBox(height: 5), Row(children: [const Icon(Icons.location_on, color: Colors.white, size: 15), Text(' ${p.city} · 4 km  ·  ${p.profession}', style: const TextStyle(color: Colors.white, fontSize: 13))]), const SizedBox(height: 12), Text('“${p.prompt}”', maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 15, fontStyle: FontStyle.italic))])), Positioned(left: 10, right: 10, bottom: 13, child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [_DockAction(icon: Icons.replay, label: 'Rewind', onTap: rewind), _DockAction(icon: Icons.close, label: 'Pass', onTap: () => move(false)), _DockAction(icon: Icons.chat_bubble_outline, label: 'Compliment', onTap: () => _compliment(p)), _DockAction(icon: Icons.favorite, label: 'Like', onTap: () => move(true))]))]))));
-  Widget _details(MatchProfile p) => ListView(padding: const EdgeInsets.fromLTRB(20, 18, 20, 30), children: [Text('${p.name}, ${p.age}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)), Text('${p.city} · ${p.profession}', style: const TextStyle(color: Palette.muted)), const SizedBox(height: 18), _DetailCard(title: 'A little about me', body: p.bio), _DetailCard(title: 'Voice introduction', body: '▶   Listen to ${p.name.split(' ').first}’s voice intro'), _DetailCard(title: 'A little prompt', body: p.prompt, action: TextButton.icon(onPressed: () => _compliment(p), icon: const Icon(Icons.reply), label: const Text('Reply to prompt'))), Wrap(spacing: 8, children: [Chip(label: Text(p.sect)), const Chip(label: Text('Family-minded')), const Chip(label: Text('Marriage focused'))]), _DetailCard(title: 'Education & career', body: '${p.profession} · University graduate')]);
-  void _compliment(MatchProfile p) => showModalBottomSheet(context: context, showDragHandle: true, builder: (_) => Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Send a thoughtful note', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Text('Reply to ${p.name}’s prompt'), const SizedBox(height: 15), TextField(maxLines: 3, decoration: const InputDecoration(hintText: 'Write a kind, genuine message…')), const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton(onPressed: () { Navigator.pop(context); move(true); }, child: const Text('Send compliment')))])));
+  @override Widget build(BuildContext context) => Column(children: [Padding(padding: const EdgeInsets.fromLTRB(20, 8, 16, 12), child: Row(children: [const BrandLogo(width: 164, height: 48), const Spacer(), IconButton(onPressed: _filters, icon: const Icon(Icons.tune_rounded, color: Palette.emerald))])), Expanded(child: loading ? const Center(child: CircularProgressIndicator()) : loadError != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Discover could not load profiles: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadProfiles, icon: const Icon(Icons.refresh), label: const Text('Retry'))]))) : visibleProfiles.isEmpty ? const Center(child: Text('No profiles match these filters.')) : PageView(scrollDirection: Axis.vertical, children: [_profileCard(profile), _details(profile)]))]);
+  Widget _profileCard(MatchProfile p) => Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: ClipRRect(borderRadius: BorderRadius.circular(24), child: LayoutBuilder(builder: (context, box) => Stack(fit: StackFit.expand, children: [ProfilePhoto(imageUrl: _imageUrl(p), blurred: p.blurPhotos && !p.matched), DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black.withValues(alpha: .22), Colors.transparent, Colors.black.withValues(alpha: .78)]))), Positioned(top: 14, left: 14, right: 14, child: Row(children: List.generate(3, (i) => Expanded(child: Container(height: 3, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(color: i == photo ? Colors.white : Colors.white.withValues(alpha: .38), borderRadius: BorderRadius.circular(4))))))), Positioned.fill(child: Row(children: [Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => photo = (photo + 2)))), Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => photo = (photo + 1))))])),  Positioned(top: 30, left: 16, child: Wrap(spacing: 7, children: [if (p.verified) const _Badge(Icons.verified, 'Identity verified', Palette.gold), const _Badge(Icons.circle, 'Active recently', Palette.emerald)])), Positioned(top: 30, right: 15, child: _Badge(Icons.favorite, '${p.compatibility}% match', Palette.ivory, dark: true)), Positioned(left: 20, right: 20, bottom: 99, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${p.name}, ${p.age}', style: const TextStyle(color: Colors.white, fontSize: 31, fontWeight: FontWeight.w800)), const SizedBox(height: 5), Row(children: [const Icon(Icons.location_on, color: Colors.white, size: 15), Text(' ${p.city} · ${p.profession}', style: const TextStyle(color: Colors.white, fontSize: 13))]), const SizedBox(height: 12), Text('“${p.prompt}”', maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 15, fontStyle: FontStyle.italic))])), Positioned(left: 10, right: 10, bottom: 13, child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [_DockAction(icon: Icons.replay, label: 'Rewind', onTap: rewind), _DockAction(icon: Icons.close, label: 'Pass', onTap: () => move(false)), _DockAction(icon: Icons.chat_bubble_outline, label: 'Compliment', onTap: () => _compliment(p)), _DockAction(icon: Icons.favorite, label: liking ? 'Sending…' : 'Like', onTap: () => move(true))]))]))));
+  Widget _details(MatchProfile p) => ListView(padding: const EdgeInsets.fromLTRB(20, 18, 20, 30), children: [Text('${p.name}, ${p.age}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800)), Text('${p.city} · ${p.profession}', style: const TextStyle(color: Palette.muted)), const SizedBox(height: 18), _DetailCard(title: 'A little about me', body: p.bio), _DetailCard(title: 'Voice introduction', body: '▶   Listen to ${p.name.split(' ').first}’s voice intro'), _DetailCard(title: 'A little prompt', body: p.prompt, action: TextButton.icon(onPressed: () => _compliment(p), icon: const Icon(Icons.reply), label: const Text('Reply to prompt'))), Wrap(spacing: 8, children: [Chip(label: Text(p.sect)), const Chip(label: Text('Family-minded')), const Chip(label: Text('Marriage focused'))]), _DetailCard(title: 'Education & career', body: '${p.profession}')]);
+  Future<void> _compliment(MatchProfile p) async {
+    final controller = TextEditingController();
+    final note = await showModalBottomSheet<String>(context: context, isScrollControlled: true, showDragHandle: true, builder: (sheetContext) => Padding(padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + MediaQuery.viewInsetsOf(sheetContext).bottom), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Send a thoughtful note', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Text('Reply to ${p.name}’s prompt'), const SizedBox(height: 15), TextField(controller: controller, maxLength: 500, maxLines: 3, decoration: const InputDecoration(hintText: 'Write a kind, genuine message…')), const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(sheetContext, controller.text.trim()), child: const Text('Send compliment'))])));
+    controller.dispose();
+    if (note == null || note.isEmpty || !mounted) return;
+    if (!hasSupabase || p.id.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in and open a live profile to send a compliment.'))); return; }
+    try {
+      await humraazBackend.addLike(p.id);
+      final threadId = await humraazBackend.getOrCreateThread(p.id);
+      await humraazBackend.sendMessage(threadId: threadId, content: note);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Your compliment was sent.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send compliment: $error'), action: SnackBarAction(label: 'Retry', onPressed: () { _sendCompliment(p, note); })));
+    }
+  }
+  Future<void> _sendCompliment(MatchProfile p, String note) async {
+    try {
+      await humraazBackend.addLike(p.id);
+      final threadId = await humraazBackend.getOrCreateThread(p.id);
+      await humraazBackend.sendMessage(threadId: threadId, content: note);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Your compliment was sent.')));
+    } catch (error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send compliment: $error'))); }
+  }
   void _applyFilters() {
     final query = searchQuery.trim().toLowerCase();
-    setState(() {
-      visibleProfiles = allProfiles.where((p) {
-        final text = '${p.name} ${p.city} ${p.profession} ${p.sect}'.toLowerCase();
-        return p.age >= age.start.round() && p.age <= age.end.round() && (selectedCities.isEmpty || selectedCities.contains(p.city)) && (sectFilter == 'Any' || sectFilter.toLowerCase() == p.sect.toLowerCase()) && (!verified || p.verified) && (query.isEmpty || text.contains(query));
-      }).toList();
-      index = 0;
-    });
+    setState(() { visibleProfiles = allProfiles.where((p) { final text = '${p.name} ${p.city} ${p.profession} ${p.sect}'.toLowerCase(); return p.age >= age.start.round() && p.age <= age.end.round() && (selectedCities.isEmpty || selectedCities.contains(p.city)) && (sectFilter == 'Any' || sectFilter.toLowerCase() == p.sect.toLowerCase()) && (!verified || p.verified) && (query.isEmpty || text.contains(query)); }).toList(); index = 0; });
   }
   Future<void> _filters() async {
     final result = await showModalBottomSheet<DiscoverFilters>(context: context, isScrollControlled: true, builder: (_) => DiscoverFilterSheet(initial: DiscoverFilters(query: searchQuery, cities: selectedCities, age: age, sect: sectFilter, verifiedOnly: verified)));
     if (result == null || !mounted) return;
-    age = result.age; selectedCities = result.cities; sectFilter = result.sect; verified = result.verifiedOnly; searchQuery = result.query;
-    _applyFilters();
+    age = result.age; selectedCities = result.cities; sectFilter = result.sect; verified = result.verifiedOnly; searchQuery = result.query; _applyFilters();
   }
 }
 
 class _Badge extends StatelessWidget { final IconData icon; final String label; final Color color; final bool dark; const _Badge(this.icon, this.label, this.color, {this.dark = false}); @override Widget build(BuildContext context) => Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6), decoration: BoxDecoration(color: color.withValues(alpha: .94), borderRadius: BorderRadius.circular(18)), child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 12, color: dark ? Palette.emerald : Colors.white), const SizedBox(width: 4), Text(label, style: TextStyle(color: dark ? Palette.emerald : Colors.white, fontSize: 10, fontWeight: FontWeight.bold))])); }
 class _DockAction extends StatelessWidget { final IconData icon; final String label; final VoidCallback onTap; const _DockAction({required this.icon, required this.label, required this.onTap}); @override Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [Material(color: Palette.ivory, elevation: 3, shape: const CircleBorder(), child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: Padding(padding: const EdgeInsets.all(13), child: Icon(icon, color: Palette.emerald, size: 22)))), const SizedBox(height: 4), Text(label, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold))]); }
 class _DetailCard extends StatelessWidget { final String title, body; final Widget? action; const _DetailCard({required this.title, required this.body, this.action}); @override Widget build(BuildContext context) => Card(color: Colors.white, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)), child: Padding(padding: const EdgeInsets.all(17), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontWeight: FontWeight.bold)), const SizedBox(height: 8), Text(body), if (action != null) action!]))); }
-class _FilterRow extends StatelessWidget { final String title, value; const _FilterRow(this.title, this.value); @override Widget build(BuildContext context) => ListTile(title: Text(title), trailing: Text(value, style: const TextStyle(color: Palette.emerald))); }

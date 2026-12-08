@@ -1,0 +1,1 @@
+CREATE POLICY chat_threads_select_participant ON public.chat_threads FOR SELECT TO authenticated USING (member_id = auth.uid() OR target_profile_id = auth.uid() OR public.is_current_user_admin());

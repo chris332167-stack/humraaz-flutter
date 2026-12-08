@@ -1,0 +1,1 @@
+CREATE POLICY blocked_users_insert_owner ON public.blocked_users FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id AND user_id <> blocked_user_id);

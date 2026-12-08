@@ -1,0 +1,1 @@
+ALTER TABLE public.user_reports ENABLE ROW LEVEL SECURITY;

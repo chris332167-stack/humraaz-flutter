@@ -19,7 +19,7 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
     GoRoute(path: '/', builder: (_, __) => const AuthScreen()),
     GoRoute(path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
     GoRoute(path: '/home', builder: (_, __) => const AppShell()),
-    GoRoute(path: '/chat/:name', builder: (_, state) => ChatScreen(name: state.pathParameters['name'] ?? 'Your match', threadId: state.uri.queryParameters['threadId'])),
+    GoRoute(path: '/chat/:name', builder: (_, state) => ChatScreen(name: state.pathParameters['name'] ?? 'Your match', threadId: state.uri.queryParameters['threadId'], otherUserId: state.uri.queryParameters['profileId'])),
     GoRoute(path: '/admin', builder: (_, __) => const AdminScreen()),
   ],
 ));
@@ -69,8 +69,8 @@ class _AppShellState extends State<AppShell> {
       onDestinationSelected: (value) => setState(() => index = value),
       destinations: const [
         NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: 'Discover'),
-        NavigationDestination(icon: Icon(Icons.favorite_border), selectedIcon: Icon(Icons.favorite), label: 'Likes'),
-        NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Inbox'),
+        NavigationDestination(icon: Icon(Icons.favorite_border), selectedIcon: Icon(Icons.favorite), label: 'Likes / Requests'),
+        NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Matches & Chat'),
         NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
       ],
     )),

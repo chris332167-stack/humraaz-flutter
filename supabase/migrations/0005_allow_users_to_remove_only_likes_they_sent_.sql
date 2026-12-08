@@ -1,0 +1,1 @@
+CREATE POLICY likes_delete_owner ON public.likes FOR DELETE TO authenticated USING (auth.uid() = user_id);

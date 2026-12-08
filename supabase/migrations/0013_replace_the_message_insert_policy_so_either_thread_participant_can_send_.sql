@@ -1,0 +1,1 @@
+DROP POLICY chat_messages_insert_owner ON public.chat_messages;

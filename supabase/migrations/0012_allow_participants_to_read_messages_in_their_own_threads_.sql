@@ -1,0 +1,1 @@
+CREATE POLICY chat_messages_select_participant ON public.chat_messages FOR SELECT TO authenticated USING (EXISTS (SELECT 1 FROM public.chat_threads t WHERE t.id = chat_messages.thread_id AND (t.member_id = auth.uid() OR t.target_profile_id = auth.uid() OR public.is_current_user_admin())));

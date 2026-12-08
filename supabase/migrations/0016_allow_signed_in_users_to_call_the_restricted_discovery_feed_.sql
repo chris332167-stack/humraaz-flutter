@@ -1,0 +1,1 @@
+GRANT EXECUTE ON FUNCTION public.discover_member_profiles() TO authenticated;

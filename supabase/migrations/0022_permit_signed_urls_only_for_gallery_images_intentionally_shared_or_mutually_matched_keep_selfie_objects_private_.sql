@@ -1,0 +1,1 @@
+CREATE POLICY rishta_media_select_visible_gallery ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'rishta-private-media' AND (storage.foldername(name))[2] = 'gallery' AND public.can_view_member_gallery((storage.foldername(name))[1]));

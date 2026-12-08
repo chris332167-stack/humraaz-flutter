@@ -1,0 +1,1 @@
+CREATE POLICY blocked_users_delete_owner ON public.blocked_users FOR DELETE TO authenticated USING (auth.uid() = user_id);

@@ -16,9 +16,15 @@ class LikesScreen extends StatefulWidget {
 class _LikesScreenState extends State<LikesScreen> {
   int selected = 0;
   List<MatchProfile> visible = profiles;
-  @override void initState() { super.initState(); _loadSelected(); }
+  bool loading = false;
+  String? loadError;
+
+  @override
+  void initState() { super.initState(); _loadSelected(); }
+
   Future<void> _loadSelected() async {
-    if (!hasSupabase || supabaseClient?.auth.currentUser == null || selected > 2) return;
+    if (!hasSupabase || supabaseClient?.auth.currentUser == null) return;
+    setState(() { loading = true; loadError = null; });
     try {
       final matchedIds = await humraazBackend.loadMatchedProfileIds();
       final ids = selected == 2
@@ -29,10 +35,24 @@ class _LikesScreenState extends State<LikesScreen> {
               .toList();
       final profilesRows = await humraazBackend.loadProfilesByIds(ids);
       if (!mounted) return;
-      setState(() { visible = profilesRows.map((row) { final raw = row['photos']; final image = row['photo_url'] ?? row['avatar_url'] ?? (raw is List && raw.isNotEmpty ? raw.first : 'photo-1534528741775-53994a69daeb'); final id = '${row['id'] ?? ''}'; return MatchProfile(id: id, name: '${row['first_name'] ?? row['name'] ?? 'Member'}', age: row['age'] is int ? row['age'] as int : 25, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id)); }).toList(); });
-    } catch (_) {}
+      setState(() {
+        visible = profilesRows.map((row) {
+          final raw = row['photos'];
+          final image = row['photo_url'] ?? row['avatar_url'] ?? (raw is List && raw.isNotEmpty ? raw.first : 'photo-1534528741775-53994a69daeb');
+          final id = '${row['id'] ?? ''}';
+          final birth = DateTime.tryParse('${row['date_of_birth'] ?? ''}');
+          final age = row['age'] is int ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
+          return MatchProfile(id: id, name: '${row['first_name'] ?? row['name'] ?? 'Member'}', age: age, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id));
+        }).toList();
+      });
+    } catch (error) {
+      if (mounted) setState(() => loadError = error.toString());
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
-  final tabs = ['Liked You', 'Your Likes', 'Mutual Matches', 'Visitors'];
+
+  final tabs = ['Liked You', 'Your Likes', 'Mutual Matches'];
 
   @override
   Widget build(BuildContext context) => Column(
@@ -41,45 +61,55 @@ class _LikesScreenState extends State<LikesScreen> {
           const Padding(padding: EdgeInsets.fromLTRB(20, 15, 20, 3), child: Text('Likes & matches', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800))),
           const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Meaningful connections start here', style: TextStyle(color: Palette.muted))),
           const SizedBox(height: 14),
-          SizedBox(
-            height: 42,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              children: List.generate(tabs.length, (i) => Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: ChoiceChip(label: Text(tabs[i]), selected: selected == i, selectedColor: Palette.sage, onSelected: (_) { setState(() { selected = i; visible = profiles; }); _loadSelected(); }),
-              )),
-            ),
-          ),
+          SizedBox(height: 42, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14), children: List.generate(tabs.length, (i) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: ChoiceChip(label: Text(tabs[i]), selected: selected == i, selectedColor: Palette.sage, onSelected: (_) { setState(() { selected = i; }); _loadSelected(); }),
+          )))),
           Expanded(
-            child: GridView.builder(
-              padding: const EdgeInsets.all(14),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: .67),
-              itemCount: visible.length,
-              itemBuilder: (context, i) => _LikeCard(
-                profile: visible[i],
-                onHello: () => context.push('/chat/${Uri.encodeComponent(visible[i].name)}'),
-                onUnlike: () => _confirmUnlike(context, visible[i].id),
-              ),
-            ),
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : loadError != null
+                    ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Could not load this list: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadSelected, icon: const Icon(Icons.refresh), label: const Text('Retry'))])))
+                    : visible.isEmpty
+                        ? const Center(child: Text('No profiles here yet.'))
+                        : GridView.builder(
+                            padding: const EdgeInsets.all(14),
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: .67),
+                            itemCount: visible.length,
+                            itemBuilder: (context, i) => _LikeCard(profile: visible[i], onHello: () => _openChat(visible[i]), onUnlike: () => _confirmUnlike(context, visible[i].id)),
+                          ),
           ),
         ],
       );
+
+  Future<void> _openChat(MatchProfile profile) async {
+    if (!hasSupabase || profile.id.isEmpty) {
+      if (mounted) context.push('/chat/${Uri.encodeComponent(profile.name)}');
+      return;
+    }
+    try {
+      final threadId = await humraazBackend.getOrCreateThread(profile.id);
+      if (mounted) context.push('/chat/${Uri.encodeComponent(profile.name)}?threadId=${Uri.encodeQueryComponent(threadId)}&profileId=${Uri.encodeQueryComponent(profile.id)}');
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open conversation: $error'), action: SnackBarAction(label: 'Retry', onPressed: () { _openChat(profile); })));
+    }
+  }
 
   Future<void> _confirmUnlike(BuildContext context, String profileId) async {
     final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Remove this profile?'),
       content: const Text('They will no longer appear in your likes.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Unlike')),
-      ],
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')), TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Unlike'))],
     ));
-    if (ok == true) {
-      try { if (profileId.isNotEmpty && hasSupabase) await humraazBackend.removeLike(profileId); } catch (_) {}
-      if (context.mounted) { setState(() => visible.removeWhere((profile) => profile.id == profileId)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile removed from likes.'))); }
+    if (ok != true) return;
+    try {
+      if (profileId.isNotEmpty && hasSupabase) await humraazBackend.removeLike(profileId);
+      if (context.mounted) setState(() => visible.removeWhere((profile) => profile.id == profileId));
+    } catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not remove like: $error'), action: SnackBarAction(label: 'Retry', onPressed: () { _confirmUnlike(context, profileId); })));
+      return;
     }
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile removed from likes.')));
   }
 }
 
@@ -116,22 +146,39 @@ class _MatchOverlay extends StatefulWidget {
 
 class _MatchOverlayState extends State<_MatchOverlay> {
   final message = TextEditingController(text: 'Assalam-o-Alaikum!');
+  bool sending = false;
   @override
   void dispose() { message.dispose(); super.dispose(); }
+
+  Future<void> _sendGreeting() async {
+    if (!hasSupabase || widget.profile.id.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in to send a greeting.')));
+      return;
+    }
+    setState(() => sending = true);
+    try {
+      final threadId = await humraazBackend.getOrCreateThread(widget.profile.id);
+      await humraazBackend.sendMessage(threadId: threadId, content: message.text.trim().isEmpty ? 'Assalam-o-Alaikum!' : message.text.trim());
+      if (!mounted) return;
+      final router = GoRouter.of(context);
+      Navigator.pop(context);
+      router.push('/chat/${Uri.encodeComponent(widget.profile.name)}?threadId=${Uri.encodeQueryComponent(threadId)}&profileId=${Uri.encodeQueryComponent(widget.profile.id)}');
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send greeting: $error'), action: SnackBarAction(label: 'Retry', onPressed: _sendGreeting)));
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Palette.emerald,
         body: SafeArea(child: Center(child: Padding(padding: const EdgeInsets.all(25), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Icon(Icons.auto_awesome, color: Palette.gold, size: 42),
-          const SizedBox(height: 16),
+          const Icon(Icons.auto_awesome, color: Palette.gold, size: 42), const SizedBox(height: 16),
           const Text('It’s a match!', style: TextStyle(color: Colors.white, fontSize: 35, fontWeight: FontWeight.w800)),
-          const Text('A beautiful beginning, inshaAllah.', style: TextStyle(color: Colors.white70)),
-          const SizedBox(height: 30),
+          const Text('A beautiful beginning, inshaAllah.', style: TextStyle(color: Colors.white70)), const SizedBox(height: 30),
           CircleAvatar(radius: 72, backgroundImage: CachedNetworkImageProvider('https://images.unsplash.com/${widget.profile.image}?auto=format&fit=crop&w=500&q=80')),
-          const SizedBox(height: 25),
-          TextField(controller: message, decoration: const InputDecoration(filled: true, fillColor: Colors.white, hintText: 'Say Assalam-o-Alaikum')),
-          const SizedBox(height: 12),
-          SizedBox(width: double.infinity, child: FilledButton(onPressed: () { Navigator.pop(context); context.push('/chat/${Uri.encodeComponent(widget.profile.name)}'); }, child: const Text('Send a greeting'))),
+          const SizedBox(height: 25), TextField(controller: message, decoration: const InputDecoration(filled: true, fillColor: Colors.white, hintText: 'Say Assalam-o-Alaikum')),
+          const SizedBox(height: 12), SizedBox(width: double.infinity, child: FilledButton(onPressed: sending ? null : _sendGreeting, child: sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Send a greeting'))),
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep discovering', style: TextStyle(color: Colors.white))),
         ])))));
 }

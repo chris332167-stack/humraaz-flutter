@@ -1,0 +1,1 @@
+GRANT UPDATE ON TABLE public.blocked_users TO authenticated;

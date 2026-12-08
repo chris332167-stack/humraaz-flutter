@@ -1,0 +1,1 @@
+CREATE POLICY blocked_users_update_owner ON public.blocked_users FOR UPDATE TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id AND user_id <> blocked_user_id);

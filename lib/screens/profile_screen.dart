@@ -14,6 +14,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool blur = true, paused = false;
+  final Set<String> savingSettings = {};
   bool get isAdmin => supabaseClient?.auth.currentUser?.email?.toLowerCase() == adminEmail;
 
   Future<void> deleteAccount() async {
@@ -39,8 +40,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await humraazBackend.deleteOwnAccount();
         await supabaseClient?.auth.signOut();
         if (mounted) context.go('/');
-      } catch (_) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to delete right now. Please try again.')));
+      } catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Account deletion failed: $error'), action: SnackBarAction(label: 'Retry', onPressed: deleteAccount)));
       }
     }
   }
@@ -73,8 +74,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _Option(Icons.workspace_premium_outlined, 'Your plan', 'Explore Humraaz Plus', () => _message('Plan details')),
           if (isAdmin) _Option(Icons.admin_panel_settings_outlined, 'Admin dashboard', 'Payment review and platform controls', () => context.push('/admin')),
           const Divider(height: 24),
-          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Blur photos for unapproved profiles', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('Reveal photos to approved matches', style: TextStyle(fontSize: 12)), value: blur, onChanged: (v) => _updateSetting('blur_photos', v, () => blur = v)),
-          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Pause account', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: const Text('Hide your profile from new discovery', style: TextStyle(fontSize: 12)), value: paused, onChanged: (v) => _updateSetting('paused', v, () => paused = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Blur photos for unapproved profiles', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(savingSettings.contains('blur_photos') ? 'Saving…' : 'Reveal photos to approved matches', style: const TextStyle(fontSize: 12)), value: blur, onChanged: savingSettings.contains('blur_photos') ? null : (v) => _updateSetting('blur_photos', v, () => blur = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Pause account', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(savingSettings.contains('paused') ? 'Saving…' : 'Hide your profile from new discovery', style: const TextStyle(fontSize: 12)), value: paused, onChanged: savingSettings.contains('paused') ? null : (v) => _updateSetting('paused', v, () => paused = v)),
           _Option(Icons.block_outlined, 'Blocked users', 'Review and unblock profiles', _showBlockedUsers),
           _Option(Icons.shield_outlined, 'Safety & privacy', 'Your comfort comes first', () => _message('Safety settings')),
           const SizedBox(height: 10),
@@ -84,10 +85,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
 
   Future<void> _updateSetting(String key, bool value, void Function() update) async {
-    setState(update);
-    if (!hasSupabase) return;
+    if (savingSettings.contains(key)) return;
+    setState(() { update(); savingSettings.add(key); });
+    if (!hasSupabase) { setState(() => savingSettings.remove(key)); return; }
     try { await humraazBackend.saveProfile({key: value}); } catch (error) {
       if (mounted) { setState(() { if (key == 'blur_photos') blur = !value; if (key == 'paused') paused = !value; }); _message('Could not save this setting: $error'); }
+    } finally {
+      if (mounted) setState(() => savingSettings.remove(key));
     }
   }
 

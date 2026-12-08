@@ -1,0 +1,1 @@
+CREATE POLICY blocked_users_select_owner ON public.blocked_users FOR SELECT TO authenticated USING (auth.uid() = user_id);

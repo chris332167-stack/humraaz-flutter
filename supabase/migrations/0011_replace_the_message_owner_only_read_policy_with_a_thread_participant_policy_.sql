@@ -1,0 +1,1 @@
+DROP POLICY chat_messages_select_owner_or_admin ON public.chat_messages;

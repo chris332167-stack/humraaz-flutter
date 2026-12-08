@@ -10,7 +10,8 @@ import '../services/humraaz_backend.dart';
 class ChatScreen extends StatefulWidget {
   final String name;
   final String? threadId;
-  const ChatScreen({super.key, required this.name, this.threadId});
+  final String? otherUserId;
+  const ChatScreen({super.key, required this.name, this.threadId, this.otherUserId});
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
@@ -67,7 +68,10 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (sendFailure != null && hasSupabase) {
       if (mounted) {
-        setState(() => typing = false);
+        setState(() {
+          typing = false;
+          if (messages.isNotEmpty && messages.first.mine && messages.first.text == text) messages.removeAt(0);
+        });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('Message could not be sent: $sendFailure'),
           action: SnackBarAction(label: 'Retry', onPressed: () { send(text, voiceMessage); }),
@@ -188,10 +192,24 @@ class _ChatScreenState extends State<ChatScreen> {
   void safety() => showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
-        builder: (context) => SafeArea(
+        builder: (sheetContext) => SafeArea(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('Block this profile'), onTap: () { Navigator.pop(context); _notice('Blocking is unavailable for this conversation. Contact support if you need help.'); }),
-            ListTile(leading: const Icon(Icons.flag_outlined), title: const Text('Report profile'), onTap: () { Navigator.pop(context); _notice('Reporting is unavailable for this conversation. Contact support if you need help.'); }),
+            ListTile(leading: const Icon(Icons.shield_outlined), title: const Text('Block this profile'), onTap: () async {
+              Navigator.pop(sheetContext);
+              if (widget.otherUserId == null) { _notice('This preview conversation has no profile account to block.'); return; }
+              try { await humraazBackend.blockUser(widget.otherUserId!); if (mounted) _notice('Profile blocked. You can manage blocked users in Profile.'); }
+              catch (error) { if (mounted) _notice('Could not block this profile: $error'); }
+            }),
+            ListTile(leading: const Icon(Icons.flag_outlined), title: const Text('Report profile'), onTap: () async {
+              Navigator.pop(sheetContext);
+              if (widget.otherUserId == null) { _notice('This preview conversation has no profile account to report.'); return; }
+              final controller = TextEditingController();
+              final reason = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(title: const Text('Report profile'), content: TextField(controller: controller, minLines: 2, maxLines: 4, maxLength: 1000, decoration: const InputDecoration(labelText: 'Tell us what happened')), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Submit'))]));
+              controller.dispose();
+              if (reason == null || reason.trim().length < 3) { if (reason != null) _notice('Please enter at least 3 characters so the report can be reviewed.'); return; }
+              try { await humraazBackend.reportUser(widget.otherUserId!, reason); if (mounted) _notice('Report submitted to Humraaz for review.'); }
+              catch (error) { if (mounted) _notice('Could not submit report: $error'); }
+            }),
           ]),
         ),
       );
@@ -234,7 +252,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       final rows = snapshot.data ?? [];
                       final currentUserId = supabaseClient?.auth.currentUser?.id;
                       final items = rows.map((row) => _Message('${row['body'] ?? row['content'] ?? row['message'] ?? ''}', '${row['sender_id'] ?? ''}' == currentUserId)).toList().reversed.toList();
-                      if (snapshot.hasError) return const Center(child: Text('Unable to load this conversation.'));
+                      if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Unable to load this conversation: ${snapshot.error}', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Retry'))])));
                       for (final row in rows.reversed) {
                         final id = '${row['id'] ?? ''}';
                         final senderId = '${row['sender_id'] ?? ''}';

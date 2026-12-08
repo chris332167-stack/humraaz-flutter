@@ -1,0 +1,1 @@
+CREATE POLICY likes_update_owner ON public.likes FOR UPDATE TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id AND user_id <> liked_user_id);

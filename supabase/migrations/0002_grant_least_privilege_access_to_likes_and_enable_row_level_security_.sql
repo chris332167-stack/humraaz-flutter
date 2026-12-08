@@ -1,0 +1,1 @@
+GRANT SELECT, INSERT, DELETE ON TABLE public.likes TO authenticated; GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.likes TO service_role; ALTER TABLE public.likes ENABLE ROW LEVEL SECURITY;

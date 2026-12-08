@@ -1,0 +1,1 @@
+ALTER TABLE public.chat_threads ALTER COLUMN target_profile_id TYPE uuid USING target_profile_id::text::uuid;

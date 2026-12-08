@@ -1,0 +1,1 @@
+CREATE POLICY user_reports_insert_reporter ON public.user_reports FOR INSERT TO authenticated WITH CHECK (auth.uid() = reporter_id AND reporter_id <> reported_user_id);

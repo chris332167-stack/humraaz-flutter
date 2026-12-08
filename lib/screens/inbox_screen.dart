@@ -47,7 +47,8 @@ class _InboxScreenState extends State<InboxScreen> {
 
   void _openThread(Map<String, String> thread) {
     final id = thread['id'];
-    final query = id == null || id.isEmpty ? '' : '?threadId=${Uri.encodeQueryComponent(id)}';
+    final otherUserId = thread['other_user_id'];
+    final query = id == null || id.isEmpty ? '' : '?threadId=${Uri.encodeQueryComponent(id)}${otherUserId == null ? '' : '&profileId=${Uri.encodeQueryComponent(otherUserId)}'}';
     context.push('/chat/${Uri.encodeComponent(thread['name'] ?? 'Your match')}$query');
   }
 
@@ -58,15 +59,15 @@ class _InboxScreenState extends State<InboxScreen> {
           const Padding(padding: EdgeInsets.fromLTRB(20, 15, 20, 3), child: Text('Your conversations', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800))),
           const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('A little hello can mean a lot', style: TextStyle(color: Palette.muted))),
           const SizedBox(height: 17),
-          SizedBox(height: 87, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 18), children: profiles.take(4).map((profile) => GestureDetector(
-            onTap: () => context.push('/chat/${Uri.encodeComponent(profile.name)}'),
+          if (threads.isNotEmpty) SizedBox(height: 87, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 18), children: threads.take(4).map((thread) => GestureDetector(
+            onTap: () => _openThread(thread),
             child: Padding(padding: const EdgeInsets.only(right: 14), child: Column(children: [
               Stack(children: [
-                CircleAvatar(radius: 27, backgroundImage: CachedNetworkImageProvider('https://images.unsplash.com/${profile.image}?auto=format&fit=crop&w=150&q=70')),
+                CircleAvatar(radius: 27, backgroundImage: (thread['image'] ?? '').startsWith('http') ? CachedNetworkImageProvider(thread['image']!) : null, backgroundColor: Palette.sage, child: (thread['image'] ?? '').startsWith('http') ? null : const Icon(Icons.person, color: Palette.emerald)),
                 Positioned(right: 0, bottom: 0, child: Container(width: 12, height: 12, decoration: BoxDecoration(color: Palette.emerald, border: Border.all(color: Colors.white, width: 2), shape: BoxShape.circle))),
               ]),
               const SizedBox(height: 5),
-              Text(profile.name, style: const TextStyle(fontSize: 11)),
+              Text(thread['name'] ?? 'Your match', style: const TextStyle(fontSize: 11)),
             ])),
           )).toList())),
           Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 16), child: InkWell(

@@ -1,0 +1,1 @@
+DROP POLICY chat_threads_select_owner_or_admin ON public.chat_threads;
