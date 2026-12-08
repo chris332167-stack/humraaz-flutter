@@ -62,7 +62,7 @@ class _AuthScreenState extends State<AuthScreen> {
         final response = await client.auth.signUp(
           email: email.text.trim(),
           password: password.text,
-          data: {'full_name': fullName.text.trim()},
+          data: {'full_name': fullName.text.trim(), 'display_name': fullName.text.trim()},
         );
         if (response.session == null) {
           await client.auth.signInWithPassword(email: email.text.trim(), password: password.text);

@@ -37,8 +37,7 @@ class _LikesScreenState extends State<LikesScreen> {
       if (!mounted) return;
       setState(() {
         visible = profilesRows.map((row) {
-          final raw = row['photos'];
-          final image = row['photo_url'] ?? row['avatar_url'] ?? (raw is List && raw.isNotEmpty ? raw.first : 'photo-1534528741775-53994a69daeb');
+          final image = row['photo_url'] ?? row['avatar_url'] ?? 'photo-1534528741775-53994a69daeb';
           final id = '${row['id'] ?? ''}';
           final birth = DateTime.tryParse('${row['date_of_birth'] ?? ''}');
           final age = row['age'] is int ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
@@ -176,7 +175,7 @@ class _MatchOverlayState extends State<_MatchOverlay> {
           const Icon(Icons.auto_awesome, color: Palette.gold, size: 42), const SizedBox(height: 16),
           const Text('It’s a match!', style: TextStyle(color: Colors.white, fontSize: 35, fontWeight: FontWeight.w800)),
           const Text('A beautiful beginning, inshaAllah.', style: TextStyle(color: Colors.white70)), const SizedBox(height: 30),
-          CircleAvatar(radius: 72, backgroundImage: CachedNetworkImageProvider('https://images.unsplash.com/${widget.profile.image}?auto=format&fit=crop&w=500&q=80')),
+          CircleAvatar(radius: 72, backgroundImage: CachedNetworkImageProvider(widget.profile.image.startsWith('http') ? widget.profile.image : 'https://images.unsplash.com/${widget.profile.image}?auto=format&fit=crop&w=500&q=80')),
           const SizedBox(height: 25), TextField(controller: message, decoration: const InputDecoration(filled: true, fillColor: Colors.white, hintText: 'Say Assalam-o-Alaikum')),
           const SizedBox(height: 12), SizedBox(width: double.infinity, child: FilledButton(onPressed: sending ? null : _sendGreeting, child: sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Send a greeting'))),
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep discovering', style: TextStyle(color: Colors.white))),

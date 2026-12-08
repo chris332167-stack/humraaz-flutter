@@ -6,6 +6,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../core/supabase_config.dart';
 import '../core/theme.dart';
 import '../services/humraaz_backend.dart';
+import '../services/humraaz_knowledge.dart';
 
 class ChatScreen extends StatefulWidget {
   final String name;
@@ -53,14 +54,8 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       if (widget.threadId != null && hasSupabase) {
         await humraazBackend.sendMessage(threadId: widget.threadId!, content: text);
-      } else if (widget.name.toLowerCase().contains('concierge') && hasSupabase) {
-        final result = await humraazBackend.invoke('humraaz-chat', {
-          'message': text,
-          'recipient': widget.name,
-          'language': 'Roman Urdu and English',
-          'tone': 'Natural, warm Pakistani conversational phrasing; culturally respectful and concise.',
-        });
-        aiReply = result is Map ? '${result['reply'] ?? result['message'] ?? ''}' : result?.toString();
+      } else if (widget.name.toLowerCase().contains('concierge')) {
+        aiReply = humraazKnowledgeReply(text);
       }
     } catch (error) {
       voiceReplyPending = false;
@@ -139,53 +134,55 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> speak(String text) async {
     try {
       if (!voiceReady) await _configureVoice();
-      final client = supabaseClient;
-      if (client != null) {
-        try { await client.functions.invoke('humraaz-tts', body: {'text': text, 'gender': voiceGender, 'language': 'en-PK'}); } catch (_) {}
-      }
       await tts.speak(text);
-    } catch (_) {
-      if (mounted) _notice('Voice playback is unavailable. Check that your device has a speech voice installed.');
+    } catch (error) {
+      if (mounted) _notice('Voice playback failed: ${humraazErrorMessage(error)}. Check that a Pakistani or South Asian speech voice is installed.');
     }
   }
 
   bool _voiceMatchesGender(Map<String, dynamic> voice) {
-    final description = '${voice['gender'] ?? ''} ${voice['name'] ?? ''}'.toLowerCase();
-    if (voiceGender == 'female') return description.contains('female');
-    return description.contains('male') && !description.contains('female');
+    final declaredGender = '${voice['gender'] ?? ''}'.toLowerCase();
+    if (declaredGender == voiceGender) return true;
+    return humraazVoiceNameMatchesGender('${voice['name'] ?? ''}', voiceGender);
   }
 
   Future<void> _configureVoice() async {
     try {
-      final profile = await humraazBackend.loadOwnProfile();
-      final gender = '${profile?['gender'] ?? ''}'.toLowerCase();
-      if (gender == 'male' || gender == 'female') voiceGender = gender;
+      final gender = widget.otherUserId == null
+          ? '${(await humraazBackend.loadOwnProfile())?['gender'] ?? ''}'.toLowerCase()
+          : await humraazBackend.loadVoiceGender(widget.otherUserId!);
+      if (gender == 'male' || gender == 'female') voiceGender = gender!;
+    } catch (_) {}
+    final profileId = widget.otherUserId ?? supabaseClient?.auth.currentUser?.id ?? widget.name;
+    final tuning = humraazVoiceTuning(profileId, voiceGender);
+    try { await tts.setPitch(tuning['pitch']!); } catch (_) {}
+    try { await tts.setSpeechRate(tuning['rate']!); } catch (_) {}
+    try {
       final rawVoices = await tts.getVoices;
-      final voices = rawVoices is List
-          ? rawVoices.whereType<Map>().map((voice) => Map<String, dynamic>.from(voice)).toList()
-          : <Map<String, dynamic>>[];
+      final voices = rawVoices is List ? rawVoices.whereType<Map>().map((voice) => Map<String, dynamic>.from(voice)).toList() : <Map<String, dynamic>>[];
       final genderMatched = voices.where(_voiceMatchesGender).toList();
-      final candidates = genderMatched.isNotEmpty ? genderMatched : voices;
-      final locales = ['ur-pk', 'en-pk', 'ur-in', 'en-in', 'en-gb', 'en-us'];
-      for (final locale in locales) {
-        final inLocale = candidates.where((voice) => '${voice['locale'] ?? ''}'.toLowerCase().replaceAll('_', '-') == locale).toList();
-        if (inLocale.isEmpty) continue;
-        final selected = inLocale.first;
+      final regionalOrder = ['ur-pk', 'en-pk', 'ur-in', 'en-in', 'ur', 'en-gb', 'en-us'];
+      for (final locale in regionalOrder) {
+        final sameLocale = voices.where((voice) => '${voice['locale'] ?? ''}'.toLowerCase().replaceAll('_', '-') == locale).toList();
+        final candidates = sameLocale.where(_voiceMatchesGender).toList();
+        final selectedPool = candidates.isNotEmpty ? candidates : (genderMatched.isNotEmpty ? genderMatched : sameLocale);
+        if (selectedPool.isEmpty) continue;
+        final selected = selectedPool[humraazVoiceSeed(profileId) % selectedPool.length];
         await tts.setLanguage('${selected['locale']}');
         await tts.setVoice({'name': '${selected['name']}', 'locale': '${selected['locale']}'});
         voiceReady = true;
         return;
       }
-      for (final locale in ['ur-PK', 'en-PK', 'ur-IN', 'en-IN']) {
-        try {
-          if (await tts.isLanguageAvailable(locale) == true) {
-            await tts.setLanguage(locale);
-            voiceReady = true;
-            return;
-          }
-        } catch (_) {}
-      }
     } catch (_) {}
+    for (final locale in ['ur-PK', 'en-PK', 'ur-IN', 'en-IN', 'en-GB']) {
+      try {
+        if (await tts.isLanguageAvailable(locale) == true) {
+          await tts.setLanguage(locale);
+          voiceReady = true;
+          return;
+        }
+      } catch (_) {}
+    }
     voiceReady = true;
   }
 

@@ -1,11 +1,24 @@
+import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/supabase_config.dart';
 
+String humraazErrorMessage(Object error) {
+  if (error is AuthException) return error.message;
+  if (error is PostgrestException) {
+    final parts = [error.message, if (error.details != null && error.details.toString().isNotEmpty) error.details.toString(), if (error.hint != null && error.hint!.isNotEmpty) error.hint!];
+    return parts.where((part) => part.trim().isNotEmpty).join('\n');
+  }
+  if (error is StorageException) return '${error.message}${error.statusCode == null ? '' : ' (HTTP ${error.statusCode})'}';
+  final text = error.toString();
+  if (text == '[object Object]' || text.trim().isEmpty) return 'The request failed without an error message. Check your connection and access, then retry.';
+  return text;
+}
+
 class HumraazBackend {
   SupabaseClient get _client {
     final client = supabaseClient;
-    if (client == null) throw StateError('Supabase is not initialized. Check the network connection and restart the app.');
+    if (client == null) throw StateError('Supabase is not initialized. Check your internet connection and retry.');
     return client;
   }
 
@@ -18,9 +31,7 @@ class HumraazBackend {
   Future<User> _requireActiveUser() async {
     final client = _client;
     var session = client.auth.currentSession;
-    if (session == null) {
-      throw StateError('Your sign-in session is missing. Sign in again before uploading photos or saving your profile.');
-    }
+    if (session == null) throw StateError('Your sign-in session is missing. Sign in again before uploading or saving your profile.');
     if (session.expiresAt != null && session.expiresAt! <= DateTime.now().millisecondsSinceEpoch ~/ 1000 + 30) {
       try {
         session = (await client.auth.refreshSession()).session;
@@ -33,8 +44,12 @@ class HumraazBackend {
   }
 
   Future<Map<String, dynamic>?> loadOwnProfile() async {
-    final row = await _client.from('member_profiles').select().eq('id', userId).maybeSingle();
-    return row == null ? null : _flattenProfile(row);
+    try {
+      final row = await _client.from('member_profiles').select().eq('id', userId).maybeSingle();
+      return row == null ? null : _flattenProfile(row);
+    } catch (error) {
+      throw StateError('Could not read your member profile: ${humraazErrorMessage(error)}');
+    }
   }
 
   Map<String, dynamic> _flattenProfile(Map<String, dynamic> row) {
@@ -51,27 +66,27 @@ class HumraazBackend {
 
   Future<void> saveProfile(Map<String, dynamic> values) async {
     final user = await _requireActiveUser();
-    final existing = await _client.from('member_profiles').select('profile_data,photo_blurred').eq('id', user.id).maybeSingle();
-    final existingData = existing?['profile_data'];
-    final data = <String, dynamic>{
-      if (existingData is Map) ...Map<String, dynamic>.from(existingData),
-      ...values,
-    };
-    final name = '${data['first_name'] ?? ''} ${data['last_name'] ?? ''}'.trim();
-    await _client.from('member_profiles').upsert({
-      'id': user.id,
-      'email': user.email ?? '',
-      'display_name': name.isEmpty ? '${data['full_name'] ?? user.userMetadata?['full_name'] ?? user.email ?? 'Humraaz member'}' : name,
-      'profile_data': data,
-      'photo_blurred': values['blur_photos'] ?? existing?['photo_blurred'] ?? true,
-    });
+    try {
+      final existing = await _client.from('member_profiles').select('profile_data,photo_blurred').eq('id', user.id).maybeSingle();
+      final existingData = existing?['profile_data'];
+      final data = <String, dynamic>{
+        if (existingData is Map) ...Map<String, dynamic>.from(existingData),
+        ...values,
+      };
+      final name = '${data['first_name'] ?? ''} ${data['last_name'] ?? ''}'.trim();
+      await _client.from('member_profiles').upsert({
+        'id': user.id,
+        'email': user.email ?? '',
+        'display_name': name.isEmpty ? '${data['full_name'] ?? user.userMetadata?['full_name'] ?? user.email ?? 'Humraaz member'}' : name,
+        'profile_data': data,
+        'photo_blurred': values['blur_photos'] ?? existing?['photo_blurred'] ?? true,
+      });
+    } catch (error) {
+      throw StateError('Could not save your profile: ${humraazErrorMessage(error)} Check your profile fields and your authenticated member_profiles access, then retry.');
+    }
   }
 
-  Future<void> saveOnboardingProfile({
-    required Map<String, dynamic> values,
-    required List<XFile> photos,
-    XFile? selfie,
-  }) async {
+  Future<void> saveOnboardingProfile({required Map<String, dynamic> values, required List<XFile> photos, List<String> existingPhotoPaths = const [], XFile? selfie}) async {
     final user = await _requireActiveUser();
     final bucket = _client.storage.from('rishta-private-media');
     final uploadedPhotos = <String>[];
@@ -80,7 +95,9 @@ class HumraazBackend {
       try {
         await bucket.uploadBinary(path, await photos[i].readAsBytes(), fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
       } on StorageException catch (error) {
-        throw StateError('Gallery photo ${i + 1} could not be uploaded: ${error.message}${error.statusCode == null ? '' : ' (HTTP ${error.statusCode})'}. Check that rishta-private-media exists, the signed-in user has upload access, and the image is readable; then tap Retry.');
+        throw StateError('Gallery photo ${i + 1} upload failed: ${humraazErrorMessage(error)}. Check that the rishta-private-media bucket exists and the signed-in account can upload to its own folder, then retry.');
+      } on FileSystemException catch (error) {
+        throw StateError('Gallery photo ${i + 1} could not be read: ${error.message}. Select the photo again, then retry.');
       }
       uploadedPhotos.add(path);
     }
@@ -90,26 +107,56 @@ class HumraazBackend {
       try {
         await bucket.uploadBinary(selfiePath, await selfie.readAsBytes(), fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'));
       } on StorageException catch (error) {
-        throw StateError('Selfie upload failed: ${error.message}${error.statusCode == null ? '' : ' (HTTP ${error.statusCode})'}. Check that rishta-private-media exists and your signed-in account has upload access; then tap Retry.');
+        throw StateError('Live selfie upload failed: ${humraazErrorMessage(error)}. Check that the rishta-private-media bucket exists and your signed-in account can upload to its own folder, then retry.');
+      } on FileSystemException catch (error) {
+        throw StateError('The captured selfie could not be read: ${error.message}. Capture it again, then retry.');
       }
     }
+    values['onboardingComplete'] = true;
+    values['profileVisible'] = true;
     await saveProfile(values);
-    if (uploadedPhotos.isNotEmpty || selfiePath != null) {
-      await _client.from('member_profiles').update({
-        if (uploadedPhotos.isNotEmpty) 'gallery_paths': uploadedPhotos,
-        if (selfiePath != null) 'selfie_path': selfiePath,
-        if (selfiePath != null) 'selfie_status': 'Selfie Pending Verification',
-      }).eq('id', user.id);
+    final galleryPaths = [...existingPhotoPaths, ...uploadedPhotos].take(6).toList();
+    if (galleryPaths.isNotEmpty) {
+      try {
+        await _client.from('member_profiles').update({'gallery_paths': galleryPaths}).eq('id', user.id);
+      } catch (error) {
+        throw StateError('Photos uploaded, but their profile paths could not be saved: ${humraazErrorMessage(error)}. Check member_profiles update access, then retry.');
+      }
+    }
+    if (selfiePath != null) await submitLiveSelfie(user.id, selfiePath);
+  }
+
+  Future<void> submitLiveSelfie(String userId, String selfiePath) async {
+    try {
+      await _client.rpc('submit_live_selfie', params: {'new_selfie_path': selfiePath});
+    } catch (rpcError) {
+      try {
+        await _client.from('member_profiles').update({'selfie_path': selfiePath, 'selfie_status': 'Selfie Pending Verification'}).eq('id', userId);
+      } catch (databaseError) {
+        throw StateError('Selfie submission failed. RPC: ${humraazErrorMessage(rpcError)}. Direct profile update: ${humraazErrorMessage(databaseError)}. Check the selfie path and member_profiles update access, then retry.');
+      }
     }
   }
 
+  Future<String?> loadVoiceGender(String profileId) async {
+    final profiles = await _client.rpc('discover_member_profiles');
+    for (final row in List<Map<String, dynamic>>.from(profiles)) {
+      if ('${row['id']}' == profileId) {
+        final data = row['profile_data'];
+        if (data is Map) return '${data['gender'] ?? ''}'.toLowerCase();
+      }
+    }
+    return null;
+  }
+
   Future<List<Map<String, dynamic>>> discoverProfiles({required String oppositeGender}) async {
-    final rows = await _client.rpc('discover_member_profiles');
-    final profiles = List<Map<String, dynamic>>.from(rows)
-        .map((row) => _flattenProfile(row))
-        .where((row) => '${row['gender'] ?? ''}'.toLowerCase() == oppositeGender)
-        .toList();
-    return _addSignedPhotoUrls(profiles);
+    try {
+      final rows = await _client.rpc('discover_member_profiles');
+      final profiles = List<Map<String, dynamic>>.from(rows).map(_flattenProfile).where((row) => '${row['gender'] ?? ''}'.toLowerCase() == oppositeGender).toList();
+      return _addSignedPhotoUrls(profiles);
+    } catch (error) {
+      throw StateError('Could not load discoverable profiles: ${humraazErrorMessage(error)}');
+    }
   }
 
   Future<List<Map<String, dynamic>>> _addSignedPhotoUrls(List<Map<String, dynamic>> rows) async {
@@ -133,42 +180,20 @@ class HumraazBackend {
     return mutual != null;
   }
 
-  Future<List<Map<String, dynamic>>> loadLikes() async {
-    final rows = await _client.from('likes').select().eq('user_id', userId);
-    return List<Map<String, dynamic>>.from(rows);
-  }
-
-  Future<List<Map<String, dynamic>>> loadReceivedLikes() async {
-    final rows = await _client.from('likes').select().eq('liked_user_id', userId);
-    return List<Map<String, dynamic>>.from(rows);
-  }
+  Future<List<Map<String, dynamic>>> loadLikes() async => List<Map<String, dynamic>>.from(await _client.from('likes').select().eq('user_id', userId));
+  Future<List<Map<String, dynamic>>> loadReceivedLikes() async => List<Map<String, dynamic>>.from(await _client.from('likes').select().eq('liked_user_id', userId));
 
   Future<List<Map<String, dynamic>>> loadProfilesByIds(List<String> ids) async {
     if (ids.isEmpty) return [];
     final rows = await _client.rpc('connected_member_profiles', params: {'p_profile_ids': ids});
-    return _addSignedPhotoUrls(List<Map<String, dynamic>>.from(rows).map((row) => _flattenProfile(row)).toList());
+    return _addSignedPhotoUrls(List<Map<String, dynamic>>.from(rows).map(_flattenProfile).toList());
   }
 
-  Future<void> removeLike(String likedUserId) async {
-    await _client.from('likes').delete().eq('user_id', userId).eq('liked_user_id', likedUserId);
-  }
-
-  Future<List<Map<String, dynamic>>> loadBlockedUsers() async {
-    final rows = await _client.from('blocked_users').select().eq('user_id', userId);
-    return List<Map<String, dynamic>>.from(rows);
-  }
-
-  Future<void> unblockUser(String blockedUserId) async {
-    await _client.from('blocked_users').delete().eq('user_id', userId).eq('blocked_user_id', blockedUserId);
-  }
-
-  Future<void> blockUser(String blockedUserId) async {
-    await _client.from('blocked_users').upsert({'user_id': userId, 'blocked_user_id': blockedUserId}, onConflict: 'user_id,blocked_user_id');
-  }
-
-  Future<void> reportUser(String reportedUserId, String reason) async {
-    await _client.from('user_reports').insert({'reporter_id': userId, 'reported_user_id': reportedUserId, 'reason': reason});
-  }
+  Future<void> removeLike(String likedUserId) async { await _client.from('likes').delete().eq('user_id', userId).eq('liked_user_id', likedUserId); }
+  Future<List<Map<String, dynamic>>> loadBlockedUsers() async => List<Map<String, dynamic>>.from(await _client.from('blocked_users').select().eq('user_id', userId));
+  Future<void> unblockUser(String blockedUserId) async { await _client.from('blocked_users').delete().eq('user_id', userId).eq('blocked_user_id', blockedUserId); }
+  Future<void> blockUser(String blockedUserId) async { await _client.from('blocked_users').upsert({'user_id': userId, 'blocked_user_id': blockedUserId}, onConflict: 'user_id,blocked_user_id'); }
+  Future<void> reportUser(String reportedUserId, String reason) async { await _client.from('user_reports').insert({'reporter_id': userId, 'reported_user_id': reportedUserId, 'reason': reason}); }
 
   Future<List<Map<String, dynamic>>> loadMatches() async {
     final sent = await _client.from('likes').select().eq('user_id', userId);
@@ -181,10 +206,7 @@ class HumraazBackend {
     return mutual;
   }
 
-  Future<Set<String>> loadMatchedProfileIds() async {
-    final rows = await loadMatches();
-    return rows.map((row) => '${row['matched_user_id']}').toSet();
-  }
+  Future<Set<String>> loadMatchedProfileIds() async => (await loadMatches()).map((row) => '${row['matched_user_id']}').toSet();
 
   Future<List<Map<String, dynamic>>> loadThreads() async {
     final id = userId;
@@ -199,33 +221,17 @@ class HumraazBackend {
       thread['other_user_id'] = otherId;
       thread['other_user_name'] = profile?['display_name'] ?? profile?['first_name'] ?? 'Your match';
       thread['photo_url'] = profile?['photo_url'] ?? profile?['avatar_url'] ?? '';
-      final messages = await _client.from('chat_messages').select('body,created_at').eq('thread_id', thread['id']).order('created_at', ascending: false).limit(1);
-      if (messages.isNotEmpty) thread['last_message'] = messages.first['body'];
+      final latest = await _client.from('chat_messages').select('body,created_at').eq('thread_id', thread['id']).order('created_at', ascending: false).limit(1);
+      if (latest.isNotEmpty) thread['last_message'] = latest.first['body'];
     }
     return threads;
   }
 
-  Future<String> getOrCreateThread(String targetUserId) async {
-    final id = userId;
-    final existing = await _client.from('chat_threads').select('id').or('and(member_id.eq.$id,target_profile_id.eq.$targetUserId),and(member_id.eq.$targetUserId,target_profile_id.eq.$id)').limit(1).maybeSingle();
-    if (existing != null) return '${existing['id']}';
-    final created = await _client.from('chat_threads').insert({'member_id': id, 'target_profile_id': targetUserId}).select('id').single();
-    return '${created['id']}';
-  }
-
-  Future<void> sendMessage({required String threadId, required String content}) async {
-    await _client.from('chat_messages').insert({'thread_id': threadId, 'sender_id': userId, 'body': content});
-  }
-
-  Stream<List<Map<String, dynamic>>> watchMessages(String threadId) => _client
-      .from('chat_messages').stream(primaryKey: ['id']).eq('thread_id', threadId)
-      .map((rows) => List<Map<String, dynamic>>.from(rows));
-
+  Future<String> getOrCreateThread(String targetUserId) async => '${await _client.rpc('start_peer_chat', params: {'target_user_id': targetUserId})}';
+  Future<void> sendMessage({required String threadId, required String content}) async { await _client.from('chat_messages').insert({'thread_id': threadId, 'sender_id': userId, 'body': content}); }
+  Stream<List<Map<String, dynamic>>> watchMessages(String threadId) => _client.from('chat_messages').stream(primaryKey: ['id']).eq('thread_id', threadId).map((rows) => List<Map<String, dynamic>>.from(rows));
   Future<dynamic> invoke(String function, Map<String, dynamic> body) async => (await _client.functions.invoke(function, body: body)).data;
-
-  Future<void> deleteOwnAccount() async {
-    await _client.functions.invoke('delete-own-account');
-  }
+  Future<void> deleteOwnAccount() async { await _client.functions.invoke('delete-own-account'); }
 }
 
 final humraazBackend = HumraazBackend();
