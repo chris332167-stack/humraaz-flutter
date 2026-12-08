@@ -11,7 +11,7 @@ import '../widgets/profile_photo.dart';
 
 class DiscoverScreen extends StatefulWidget { const DiscoverScreen({super.key}); @override State<DiscoverScreen> createState() => _DiscoverScreenState(); }
 class _DiscoverScreenState extends State<DiscoverScreen> {
-  int index = 0, photo = 0; int? previous; double swipeDistance = 0; RangeValues age = const RangeValues(21, 35); bool verified = false, loading = false, liking = false; String searchQuery = '', sectFilter = 'Any'; Set<String> selectedCities = {};
+  int index = 0, photo = 0; int? previous; double swipeDistance = 0; RangeValues age = const RangeValues(18, 100); bool verified = false, loading = false, liking = false; String searchQuery = '', sectFilter = 'Any'; Set<String> selectedCities = {};
   List<MatchProfile> allProfiles = profiles;
   List<MatchProfile> visibleProfiles = profiles;
   String? loadError;
@@ -21,16 +21,18 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     if (!hasSupabase || supabaseClient?.auth.currentUser == null) return;
     setState(() { loading = true; loadError = null; });
     try {
-      final own = await humraazBackend.loadOwnProfile();
-      final gender = own?['gender']?.toString().toLowerCase();
-      if (gender != 'male' && gender != 'female') throw StateError('Complete your profile and select a gender before discovering members.');
-      final rows = await humraazBackend.discoverProfiles(oppositeGender: gender == 'male' ? 'female' : 'male');
+      final rows = await humraazBackend.discoverProfiles();
       final matchedIds = await humraazBackend.loadMatchedProfileIds();
       if (!mounted) return;
-      allProfiles = rows.map((row) => _fromRow(row, matchedIds)).toList();
+      final liveProfiles = rows.map((row) => _fromRow(row, matchedIds)).toList();
+      allProfiles = [...profiles, ...liveProfiles];
       _applyFilters();
     } catch (error) {
-      if (mounted) setState(() => loadError = error.toString());
+      if (mounted) {
+        setState(() { loadError = null; allProfiles = profiles; });
+        _applyFilters();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Live profiles could not refresh: ${humraazErrorMessage(error)}. Curated profiles are still available.')));
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -40,8 +42,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final birth = DateTime.tryParse('${row['date_of_birth'] ?? ''}');
     final age = row['age'] is int ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
     final id = '${row['id'] ?? ''}';
-    final firstName = '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? 'Member'}';
-    final fullName = row['last_name'] == null ? firstName : '$firstName ${row['last_name']}';
+    final rawName = '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? ''}'.trim();
+    final firstName = rawName.isEmpty ? 'New Humraaz member' : rawName;
+    final fullName = row['last_name'] == null || '${row['last_name']}'.trim().isEmpty ? firstName : '$firstName ${row['last_name']}';
     return MatchProfile(id: id, name: fullName, age: age, city: '${row['city'] ?? 'South Asia'}', profession: '${row['profession'] ?? 'Getting to know each other'}', sect: '${row['sect'] ?? 'Muslim'}', compatibility: 88, prompt: '${row['prompt'] ?? (row['prompts'] is List && (row['prompts'] as List).isNotEmpty ? (row['prompts'] as List).first : 'Tell me about what matters most to you.')}', bio: '${row['bio'] ?? ''}', image: '${photoUrl ?? 'photo-1534528741775-53994a69daeb'}', verified: row['verified'] == true, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id), details: row);
   }
   String _imageUrl(MatchProfile p) => p.image.startsWith('http') ? p.image : 'https://images.unsplash.com/${p.image}?auto=format&fit=crop&w=1000&q=85';
@@ -50,12 +53,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     HapticFeedback.mediumImpact();
     final current = profile;
     var mutual = false;
-    if (like && current.id.isNotEmpty && hasSupabase) {
+    if (like && current.id.isNotEmpty && !current.id.startsWith('seed-') && hasSupabase) {
       setState(() => liking = true);
       try {
         mutual = await humraazBackend.addLike(current.id);
       } catch (error) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Like could not be sent: $error'), action: SnackBarAction(label: 'Retry', onPressed: () { move(true); })));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Like could not be sent: ${humraazErrorMessage(error)}'), action: SnackBarAction(label: 'Retry', onPressed: () { move(true); })));
         if (mounted) setState(() => liking = false);
         return;
       }
@@ -73,7 +76,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       photo = 0;
     });
     if (mutual) await showMatchCelebration(context, unlocked);
-    else if (like) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A thoughtful like has been sent.')));
+    else if (like) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(current.id.startsWith('seed-') ? 'Starter profile saved for this browsing session.' : 'A thoughtful like has been sent.')));
   }
   void rewind() { if (previous != null) setState(() { index = previous!; previous = null; }); }
   @override Widget build(BuildContext context) => Column(children: [Padding(padding: const EdgeInsets.fromLTRB(20, 8, 16, 12), child: Row(children: [const BrandLogo(width: 164, height: 48), const Spacer(), IconButton(onPressed: _filters, icon: const Icon(Icons.tune_rounded, color: Palette.emerald))])), Expanded(child: loading ? const Center(child: CircularProgressIndicator()) : loadError != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Discover could not load profiles: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadProfiles, icon: const Icon(Icons.refresh), label: const Text('Retry'))]))) : visibleProfiles.isEmpty ? const Center(child: Text('No profiles match these filters.')) : PageView(scrollDirection: Axis.vertical, children: [_profileCard(profile), _details(profile)]))]);
@@ -102,7 +105,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final note = await showModalBottomSheet<String>(context: context, isScrollControlled: true, showDragHandle: true, builder: (sheetContext) => Padding(padding: EdgeInsets.fromLTRB(24, 16, 24, 24 + MediaQuery.viewInsetsOf(sheetContext).bottom), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Send a thoughtful note', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Text('Reply to ${p.name}’s prompt'), const SizedBox(height: 15), TextField(controller: controller, maxLength: 500, maxLines: 3, decoration: const InputDecoration(hintText: 'Write a kind, genuine message…')), const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(sheetContext, controller.text.trim()), child: const Text('Send compliment')))])));
     controller.dispose();
     if (note == null || note.isEmpty || !mounted) return;
-    if (!hasSupabase || p.id.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sign in and open a live profile to send a compliment.'))); return; }
+    if (!hasSupabase || p.id.isEmpty || p.id.startsWith('seed-')) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Starter profiles are for browsing; compliments can be sent to live members.'))); return; }
     try {
       await humraazBackend.addLike(p.id);
       final threadId = await humraazBackend.getOrCreateThread(p.id);

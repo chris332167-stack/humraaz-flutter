@@ -149,10 +149,10 @@ class HumraazBackend {
     return null;
   }
 
-  Future<List<Map<String, dynamic>>> discoverProfiles({required String oppositeGender}) async {
+  Future<List<Map<String, dynamic>>> discoverProfiles() async {
     try {
       final rows = await _client.rpc('discover_member_profiles');
-      final profiles = List<Map<String, dynamic>>.from(rows).map(_flattenProfile).where((row) => '${row['gender'] ?? ''}'.toLowerCase() == oppositeGender).toList();
+      final profiles = List<Map<String, dynamic>>.from(rows).map(_flattenProfile).toList();
       return _addSignedPhotoUrls(profiles);
     } catch (error) {
       throw StateError('Could not load discoverable profiles: ${humraazErrorMessage(error)}');
@@ -160,7 +160,12 @@ class HumraazBackend {
   }
 
   Future<List<Map<String, dynamic>>> _addSignedPhotoUrls(List<Map<String, dynamic>> rows) async {
-    final matchedIds = await loadMatchedProfileIds();
+    Set<String> matchedIds;
+    try {
+      matchedIds = await loadMatchedProfileIds();
+    } catch (_) {
+      matchedIds = <String>{};
+    }
     final bucket = _client.storage.from('rishta-private-media');
     return Future.wait(rows.map((row) async {
       final id = '${row['id'] ?? ''}';

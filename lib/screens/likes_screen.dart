@@ -36,16 +36,20 @@ class _LikesScreenState extends State<LikesScreen> {
       final profilesRows = await humraazBackend.loadProfilesByIds(ids);
       if (!mounted) return;
       setState(() {
-        visible = profilesRows.map((row) {
+        final liveProfiles = profilesRows.map((row) {
           final image = row['photo_url'] ?? row['avatar_url'] ?? 'photo-1534528741775-53994a69daeb';
           final id = '${row['id'] ?? ''}';
           final birth = DateTime.tryParse('${row['date_of_birth'] ?? ''}');
           final age = row['age'] is int ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
-          return MatchProfile(id: id, name: '${row['first_name'] ?? row['name'] ?? 'Member'}', age: age, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id));
+          return MatchProfile(id: id, name: '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? 'New Humraaz member'}', age: age, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id));
         }).toList();
+        visible = selected == 2 ? liveProfiles : [...profiles, ...liveProfiles];
       });
     } catch (error) {
-      if (mounted) setState(() => loadError = error.toString());
+      if (mounted) {
+        setState(() { loadError = null; if (selected != 2) visible = profiles; });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Live likes could not refresh: ${humraazErrorMessage(error)}. Starter profiles remain available.')));
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -82,7 +86,7 @@ class _LikesScreenState extends State<LikesScreen> {
       );
 
   Future<void> _openChat(MatchProfile profile) async {
-    if (!hasSupabase || profile.id.isEmpty) {
+    if (!hasSupabase || profile.id.isEmpty || profile.id.startsWith('seed-')) {
       if (mounted) context.push('/chat/${Uri.encodeComponent(profile.name)}');
       return;
     }
@@ -102,7 +106,7 @@ class _LikesScreenState extends State<LikesScreen> {
     ));
     if (ok != true) return;
     try {
-      if (profileId.isNotEmpty && hasSupabase) await humraazBackend.removeLike(profileId);
+      if (profileId.isNotEmpty && !profileId.startsWith('seed-') && hasSupabase) await humraazBackend.removeLike(profileId);
       if (context.mounted) setState(() => visible.removeWhere((profile) => profile.id == profileId));
     } catch (error) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not remove like: $error'), action: SnackBarAction(label: 'Retry', onPressed: () { _confirmUnlike(context, profileId); })));

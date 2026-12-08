@@ -39,7 +39,7 @@ class _DiscoverFilterSheetState extends State<DiscoverFilterSheet> {
             TextField(controller: search, decoration: const InputDecoration(labelText: 'Search name, city or profession', prefixIcon: Icon(Icons.search))),
             const SizedBox(height: 16),
             const Text('Age range'),
-            RangeSlider(values: age, min: 18, max: 60, divisions: 42, activeColor: Palette.emerald, labels: RangeLabels('${age.start.round()}', '${age.end.round()}'), onChanged: (value) => setState(() => age = value)),
+            RangeSlider(values: age, min: 18, max: 100, divisions: 82, activeColor: Palette.emerald, labels: RangeLabels('${age.start.round()}', '${age.end.round()}'), onChanged: (value) => setState(() => age = value)),
             const Text('Cities'),
             Wrap(
               spacing: 6,
@@ -60,7 +60,7 @@ class _DiscoverFilterSheetState extends State<DiscoverFilterSheet> {
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Verified profiles only'), activeColor: Palette.emerald, value: verifiedOnly, onChanged: (value) => setState(() => verifiedOnly = value)),
           ])),
           SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(14), child: Row(children: [
-            TextButton(onPressed: () => setState(() { age = const RangeValues(18, 60); selectedCities.clear(); sect = 'Any'; verifiedOnly = false; search.clear(); }), child: const Text('Reset filters')),
+            TextButton(onPressed: () => setState(() { age = const RangeValues(18, 100); selectedCities.clear(); sect = 'Any'; verifiedOnly = false; search.clear(); }), child: const Text('Reset filters')),
             const Spacer(),
             FilledButton(onPressed: () => Navigator.pop(context, DiscoverFilters(query: search.text, cities: selectedCities, age: age, sect: sect, verifiedOnly: verifiedOnly)), child: const Text('Apply filters')),
           ]))),

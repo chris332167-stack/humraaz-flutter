@@ -30,7 +30,7 @@ class _InboxScreenState extends State<InboxScreen> {
       final rows = await humraazBackend.loadThreads();
       if (!mounted) return;
       setState(() {
-        threads = rows.map((row) => {
+        final liveThreads = rows.map((row) => {
           'id': '${row['id'] ?? ''}',
           'other_user_id': '${row['other_user_id'] ?? ''}',
           'name': '${row['other_user_name'] ?? row['name'] ?? 'Your match'}',
@@ -38,9 +38,14 @@ class _InboxScreenState extends State<InboxScreen> {
           'time': '${row['updated_at'] ?? row['created_at'] ?? ''}',
           'image': '${row['photo_url'] ?? ''}',
         }).toList();
+        final starterThreads = demoThreads.map((row) => row.map((key, value) => MapEntry(key, value))).toList();
+        threads = [...starterThreads, ...liveThreads];
       });
     } catch (error) {
-      if (mounted) setState(() => loadError = error.toString());
+      if (mounted) {
+        setState(() { loadError = null; threads = demoThreads.map((row) => row.map((key, value) => MapEntry(key, value))).toList(); });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Live conversations could not refresh: ${humraazErrorMessage(error)}. Starter items remain available.')));
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }

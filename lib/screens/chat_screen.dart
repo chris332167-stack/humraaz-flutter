@@ -68,7 +68,7 @@ class _ChatScreenState extends State<ChatScreen> {
           if (messages.isNotEmpty && messages.first.mine && messages.first.text == text) messages.removeAt(0);
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Message could not be sent: $sendFailure'),
+          content: Text('Message could not be sent: ${humraazErrorMessage(sendFailure)}'),
           action: SnackBarAction(label: 'Retry', onPressed: () { send(text, voiceMessage); }),
         ));
       }

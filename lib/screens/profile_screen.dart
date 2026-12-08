@@ -18,6 +18,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Map<String, dynamic> profile = {};
   String? profileError;
   bool get isAdmin => supabaseClient?.auth.currentUser?.email?.toLowerCase() == adminEmail;
+  String get planLabel => '${profile['plan'] ?? 'free'}'.toLowerCase() == 'free' ? 'Basic' : '${profile['plan']}'.toString().toUpperCase();
 
   @override
   void initState() { super.initState(); _loadProfile(); }
@@ -93,7 +94,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 14),
           _Option(Icons.photo_library_outlined, 'Photos & verification', 'Manage your photos and selfie status', () => context.push('/onboarding')),
-          _Option(Icons.workspace_premium_outlined, 'Your plan · ${profile['plan'] ?? 'basic'}', 'Basic plan and membership options', _showPlan),
+          _Option(Icons.workspace_premium_outlined, 'Your plan · $planLabel', 'Basic plan and membership options', _showPlan),
           if (isAdmin) _Option(Icons.admin_panel_settings_outlined, 'Admin dashboard', 'Payment review and platform controls', () => context.push('/admin')),
           const Divider(height: 24),
           SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Blur photos for unapproved profiles', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(savingSettings.contains('blur_photos') ? 'Saving…' : 'Reveal photos to approved matches', style: const TextStyle(fontSize: 12)), value: blur, onChanged: savingSettings.contains('blur_photos') ? null : (v) => _updateSetting('blur_photos', v)),
@@ -120,7 +121,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _showPlan() async {
-    await showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (sheetContext) => SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(24, 8, 24, 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Your Humraaz plan', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Text('Current plan: ${(profile['plan'] ?? 'basic').toString().toUpperCase()}'), const SizedBox(height: 8), const Text('Your current plan stays active while you explore. Paid plan options will appear here when payment submission is available.'), const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(sheetContext), child: const Text('Done')))]))));
+    await showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (sheetContext) => SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(24, 8, 24, 24), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Your Humraaz plan', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Text('Current plan: $planLabel'), const SizedBox(height: 8), const Text('Your free Basic plan is active. You can keep exploring while membership options become available.'), const SizedBox(height: 14), SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(sheetContext), child: const Text('Done')))]))));
   }
 
   Future<void> _showPrivacy() async {
