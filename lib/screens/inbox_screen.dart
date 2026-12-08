@@ -32,6 +32,7 @@ class _InboxScreenState extends State<InboxScreen> {
       setState(() {
         threads = rows.map((row) => {
           'id': '${row['id'] ?? ''}',
+          'other_user_id': '${row['other_user_id'] ?? ''}',
           'name': '${row['other_user_name'] ?? row['name'] ?? 'Your match'}',
           'message': '${row['last_message'] ?? ''}',
           'time': '${row['updated_at'] ?? row['created_at'] ?? ''}',
@@ -48,7 +49,8 @@ class _InboxScreenState extends State<InboxScreen> {
   void _openThread(Map<String, String> thread) {
     final id = thread['id'];
     final otherUserId = thread['other_user_id'];
-    final query = id == null || id.isEmpty ? '' : '?threadId=${Uri.encodeQueryComponent(id)}${otherUserId == null ? '' : '&profileId=${Uri.encodeQueryComponent(otherUserId)}'}';
+    final profileQuery = otherUserId == null || otherUserId.isEmpty ? '' : '&profileId=${Uri.encodeQueryComponent(otherUserId)}';
+    final query = id == null || id.isEmpty ? '' : '?threadId=${Uri.encodeQueryComponent(id)}$profileQuery';
     context.push('/chat/${Uri.encodeComponent(thread['name'] ?? 'Your match')}$query');
   }
 

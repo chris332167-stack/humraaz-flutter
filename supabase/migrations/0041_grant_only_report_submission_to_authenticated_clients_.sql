@@ -1,0 +1,1 @@
+GRANT INSERT ON TABLE public.user_reports TO authenticated;

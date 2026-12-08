@@ -1,0 +1,1 @@
+REVOKE ALL ON TABLE public.blocked_users FROM anon;

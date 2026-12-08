@@ -42,7 +42,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> send([String? preset, bool voiceMessage = false]) async {
     final text = (preset ?? input.text).trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || typing) return;
     if (voiceMessage && widget.threadId != null) {
       voiceReplyPending = true;
       voiceReplyBaselineId = latestIncomingMessageId;
@@ -271,14 +271,14 @@ class _ChatScreenState extends State<ChatScreen> {
                   )
                 : _messageList(messages, typing),
           ),
-          SizedBox(height: 42, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: ['How was your week?', 'Tell me about your family', 'What matters most to you?'].map((text) => Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ActionChip(label: Text(text, style: const TextStyle(fontSize: 11)), onPressed: () => send(text))).toList())),
+          SizedBox(height: 42, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: ['How was your week?', 'Tell me about your family', 'What matters most to you?'].map((text) => Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ActionChip(label: Text(text, style: const TextStyle(fontSize: 11)), onPressed: () => send(text)))).toList())),
           Padding(
             padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + MediaQuery.viewInsetsOf(context).bottom * 0),
             child: Row(children: [
               Expanded(child: TextField(controller: input, textInputAction: TextInputAction.send, onSubmitted: (_) => send(), decoration: const InputDecoration(hintText: 'Write a message…', contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12)))),
-              IconButton(tooltip: listening ? 'Stop voice message' : 'Record voice message', onPressed: startVoiceMessage, icon: Icon(listening ? Icons.mic : Icons.mic_none, color: listening ? Colors.red : Palette.emerald)),
+              IconButton(tooltip: listening ? 'Stop voice message' : 'Record voice message', onPressed: typing ? null : startVoiceMessage, icon: Icon(listening ? Icons.mic : Icons.mic_none, color: listening ? Colors.red : Palette.emerald)),
               const SizedBox(width: 4),
-              IconButton.filled(onPressed: () => send(), style: IconButton.styleFrom(backgroundColor: Palette.emerald), icon: const Icon(Icons.send, color: Colors.white)),
+              IconButton.filled(onPressed: typing ? null : () => send(), style: IconButton.styleFrom(backgroundColor: Palette.emerald), icon: const Icon(Icons.send, color: Colors.white)),
             ]),
           ),
         ])),

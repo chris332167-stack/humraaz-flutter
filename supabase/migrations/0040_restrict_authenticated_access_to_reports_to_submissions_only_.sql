@@ -1,0 +1,1 @@
+REVOKE ALL ON TABLE public.user_reports FROM authenticated;
