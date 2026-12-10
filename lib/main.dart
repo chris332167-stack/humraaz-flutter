@@ -19,7 +19,7 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
     GoRoute(path: '/', builder: (_, __) => const AuthScreen()),
     GoRoute(path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
     GoRoute(path: '/home', builder: (_, __) => const AppShell()),
-    GoRoute(path: '/chat/:name', builder: (_, state) => ChatScreen(name: state.pathParameters['name'] ?? 'Your match', threadId: state.uri.queryParameters['threadId'], otherUserId: state.uri.queryParameters['profileId'], profileGender: state.uri.queryParameters['gender'])),
+    GoRoute(path: '/chat/:name', builder: (_, state) => ChatScreen(name: state.pathParameters['name'] ?? 'Your match', threadId: state.uri.queryParameters['threadId'], otherUserId: state.uri.queryParameters['profileId'], profileGender: state.uri.queryParameters['gender'], voiceSampleUrl: state.uri.queryParameters['voiceSampleUrl'])),
     GoRoute(path: '/admin', builder: (_, __) => const AdminScreen()),
   ],
 ));

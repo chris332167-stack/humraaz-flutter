@@ -1,0 +1,1 @@
+CREATE POLICY "Anyone can view voice samples" ON storage.objects FOR SELECT TO anon, authenticated USING (bucket_id = 'voice-samples');

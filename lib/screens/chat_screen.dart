@@ -1,6 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:record/record.dart';
 import 'package:go_router/go_router.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../core/supabase_config.dart';
@@ -13,7 +19,8 @@ class ChatScreen extends StatefulWidget {
   final String? threadId;
   final String? otherUserId;
   final String? profileGender;
-  const ChatScreen({super.key, required this.name, this.threadId, this.otherUserId, this.profileGender});
+  final String? voiceSampleUrl;
+  const ChatScreen({super.key, required this.name, this.threadId, this.otherUserId, this.profileGender, this.voiceSampleUrl});
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
@@ -22,12 +29,15 @@ class _ChatScreenState extends State<ChatScreen> {
   final input = TextEditingController();
   final scroll = ScrollController();
   final tts = FlutterTts();
+  final audioPlayer = AudioPlayer();
+  final recorder = AudioRecorder();
+  final imagePicker = ImagePicker();
   final speech = stt.SpeechToText();
   final List<_Message> messages = [
     _Message('Assalam-o-Alaikum! I enjoyed reading about your family traditions.', false),
     _Message('Wa-Alaikum-Salaam! Thank you, what traditions are special to you?', true),
   ];
-  bool typing = false, wali = false, listening = false, voiceReady = false, voiceReplyPending = false;
+  bool typing = false, wali = false, listening = false, recording = false, voiceReady = false, voiceReplyPending = false;
   String voiceGender = 'female';
   String? latestIncomingMessageId, voiceReplyBaselineId, lastAutoSpokenId;
   Timer? replyTimer;
@@ -37,6 +47,8 @@ class _ChatScreenState extends State<ChatScreen> {
     replyTimer?.cancel();
     speech.stop();
     tts.stop();
+    audioPlayer.dispose();
+    recorder.dispose();
     input.dispose();
     scroll.dispose();
     super.dispose();
@@ -121,6 +133,68 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _pickAndUploadPhoto() async {
+    if (widget.threadId == null || !hasSupabase) {
+      _notice('Photo sharing is available inside a live conversation.');
+      return;
+    }
+    try {
+      final photo = await imagePicker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+      if (photo == null) return;
+      await humraazBackend.uploadChatMedia(threadId: widget.threadId!, bytes: await photo.readAsBytes(), mediaType: 'image', extension: 'jpg', contentType: 'image/jpeg');
+    } catch (error) {
+      if (mounted) _notice('Photo upload failed: ${humraazErrorMessage(error)}');
+    }
+  }
+
+  Future<void> _toggleVoiceNote() async {
+    if (recording) {
+      try {
+        final path = await recorder.stop();
+        if (mounted) setState(() => recording = false);
+        if (path != null) await _uploadVoiceNote(path);
+      } catch (error) {
+        if (mounted) { setState(() => recording = false); _notice('Voice note could not be saved: ${humraazErrorMessage(error)}'); }
+      }
+      return;
+    }
+    if (widget.threadId == null || !hasSupabase) {
+      _notice('Voice notes are available inside a live conversation.');
+      return;
+    }
+    try {
+      if (!await recorder.hasPermission()) {
+        _notice('Microphone permission is required to record a voice note.');
+        return;
+      }
+      final path = '${Directory.systemTemp.path}/humraaz_${DateTime.now().microsecondsSinceEpoch}.m4a';
+      await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+      if (mounted) setState(() => recording = true);
+    } catch (error) {
+      if (mounted) _notice('Voice recording could not start: ${humraazErrorMessage(error)}');
+    }
+  }
+
+  Future<void> _uploadVoiceNote(String path) async {
+    try {
+      await humraazBackend.uploadChatMedia(threadId: widget.threadId!, bytes: await File(path).readAsBytes(), mediaType: 'audio', extension: 'm4a', contentType: 'audio/mp4');
+    } catch (error) {
+      if (mounted) _notice('Voice note upload failed: ${humraazErrorMessage(error)}');
+    } finally {
+      try { await File(path).delete(); } catch (_) {}
+    }
+  }
+
+  Future<void> _playMedia(String path) async {
+    try {
+      final url = await humraazBackend.resolveStorageUrl('chat-media', path);
+      await audioPlayer.setUrl(url);
+      unawaited(audioPlayer.play());
+    } catch (error) {
+      if (mounted) _notice('Could not play inbox media: ${humraazErrorMessage(error)}');
+    }
+  }
+
   Future<String?> _preferredSpeechLocale() async {
     try {
       final locales = await speech.locales();
@@ -132,13 +206,73 @@ class _ChatScreenState extends State<ChatScreen> {
     return null;
   }
 
+  String get _profileId => widget.otherUserId ?? supabaseClient?.auth.currentUser?.id ?? widget.name;
+
+  String? _boundarySample(String text) {
+    final lower = text.toLowerCase();
+    if (RegExp(r'\b(selfie|photo|picture|pic)\b').hasMatch(lower)) return 'boundary_selfie.mp3';
+    if (RegExp(r'\b(whatsapp|phone number|instagram|social handle)\b').hasMatch(lower)) return 'boundary_whatsapp.mp3';
+    if (RegExp(r'\b(meetup|meet up|meet|date|coffee|dinner|milna|mulaqat)\b').hasMatch(lower)) return 'boundary_meetup.mp3';
+    return null;
+  }
+
   Future<void> speak(String text) async {
     try {
+      final profileSample = widget.voiceSampleUrl?.trim();
+      final samplePath = profileSample?.isNotEmpty == true ? profileSample : _boundarySample(text);
+      if (samplePath != null) {
+        try {
+          final url = await humraazBackend.resolveStorageUrl('voice-samples', samplePath);
+          await audioPlayer.setUrl(url);
+          unawaited(audioPlayer.play());
+          return;
+        } catch (_) {}
+      }
+      if (!voiceReady) await _configureVoice();
+      try {
+        final neural = await humraazBackend.synthesizeVoice(text: text, gender: voiceGender, profileId: _profileId);
+        if (await _playNeuralResponse(neural)) return;
+      } catch (_) {}
       if (!voiceReady) await _configureVoice();
       await tts.speak(text);
     } catch (error) {
-      if (mounted) _notice('Voice playback failed: ${humraazErrorMessage(error)}. Check that a Pakistani or South Asian speech voice is installed.');
+      if (mounted) _notice('Voice playback failed: ${humraazErrorMessage(error)}');
     }
+  }
+
+  Future<bool> _playNeuralResponse(dynamic response) async {
+    if (response is Uint8List) {
+      await audioPlayer.setAudioSource(AudioSource.uri(Uri.dataFromBytes(response, mimeType: 'audio/mpeg')));
+      unawaited(audioPlayer.play());
+      return true;
+    }
+    if (response is List<int>) {
+      await audioPlayer.setAudioSource(AudioSource.uri(Uri.dataFromBytes(response, mimeType: 'audio/mpeg')));
+      unawaited(audioPlayer.play());
+      return true;
+    }
+    if (response is String && response.trim().isNotEmpty) {
+      await audioPlayer.setUrl(await humraazBackend.resolveStorageUrl('voice-samples', response));
+      unawaited(audioPlayer.play());
+      return true;
+    }
+    if (response is! Map) return false;
+    final data = Map<String, dynamic>.from(response);
+    final encoded = data['audio_base64'] ?? data['audio'];
+    if (encoded is String && encoded.isNotEmpty) {
+      final bytes = base64Decode(encoded.contains(',') ? encoded.substring(encoded.indexOf(',') + 1) : encoded);
+      final mime = '${data['content_type'] ?? 'audio/mpeg'}';
+      await audioPlayer.setAudioSource(AudioSource.uri(Uri.dataFromBytes(bytes, mimeType: mime)));
+      unawaited(audioPlayer.play());
+      return true;
+    }
+    final audioUrl = data['audio_url'] ?? data['audioUrl'] ?? data['url'] ?? data['path'];
+    if (audioUrl is String && audioUrl.isNotEmpty) {
+      await audioPlayer.setUrl(await humraazBackend.resolveStorageUrl('voice-samples', audioUrl));
+      unawaited(audioPlayer.play());
+      return true;
+    }
+    return false;
   }
 
   bool _voiceMatchesGender(Map<String, dynamic> voice) {
@@ -157,21 +291,17 @@ class _ChatScreenState extends State<ChatScreen> {
               : await humraazBackend.loadVoiceGender(widget.otherUserId!);
       if (gender == 'male' || gender == 'female') voiceGender = gender!;
     } catch (_) {}
-    final profileId = widget.otherUserId ?? supabaseClient?.auth.currentUser?.id ?? widget.name;
-    final tuning = humraazVoiceTuning(profileId, voiceGender);
-    try { await tts.setPitch(tuning['pitch']!); } catch (_) {}
-    try { await tts.setSpeechRate(tuning['rate']!); } catch (_) {}
+    try { await tts.setPitch(voiceGender == 'female' ? 1.08 : 0.92); } catch (_) {}
+    try { await tts.setSpeechRate(voiceGender == 'female' ? 0.47 : 0.45); } catch (_) {}
     try {
       final rawVoices = await tts.getVoices;
       final voices = rawVoices is List ? rawVoices.whereType<Map>().map((voice) => Map<String, dynamic>.from(voice)).toList() : <Map<String, dynamic>>[];
       final genderMatched = voices.where(_voiceMatchesGender).toList();
-      final regionalOrder = ['ur-pk', 'en-pk', 'ur-in', 'en-in', 'ur', 'en-gb', 'en-us'];
-      for (final locale in regionalOrder) {
-        final sameLocale = voices.where((voice) => '${voice['locale'] ?? ''}'.toLowerCase().replaceAll('_', '-') == locale).toList();
-        final candidates = sameLocale.where(_voiceMatchesGender).toList();
-        final selectedPool = candidates.isNotEmpty ? candidates : (genderMatched.isNotEmpty ? genderMatched : sameLocale);
-        if (selectedPool.isEmpty) continue;
-        final selected = selectedPool[humraazVoiceSeed(profileId) % selectedPool.length];
+      const preferredLocales = ['ur-pk', 'en-pk', 'ur-in', 'en-in', 'en-gb', 'en-us'];
+      for (final locale in preferredLocales) {
+        final candidates = genderMatched.where((voice) => '${voice['locale'] ?? ''}'.toLowerCase().replaceAll('_', '-') == locale).toList();
+        if (candidates.isEmpty) continue;
+        final selected = candidates[humraazVoiceSeed(_profileId) % candidates.length];
         await tts.setLanguage('${selected['locale']}');
         await tts.setVoice({'name': '${selected['name']}', 'locale': '${selected['locale']}'});
         voiceReady = true;
@@ -217,6 +347,26 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _notice(String value) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
 
+  _Message _messageFromRow(Map<String, dynamic> row, String? currentUserId) {
+    final rawBody = '${row['body'] ?? row['content'] ?? row['message'] ?? ''}';
+    var body = rawBody;
+    var mediaUrl = '${row['media_url'] ?? ''}';
+    var mediaType = '${row['media_type'] ?? ''}';
+    if (mediaUrl.isEmpty && rawBody.trimLeft().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(rawBody);
+        if (decoded is Map && decoded['kind'] == 'audio') {
+          mediaUrl = '${decoded['path'] ?? ''}';
+          mediaType = 'audio';
+          body = '';
+        }
+      } catch (_) {}
+    }
+    if (mediaUrl.isEmpty) return _Message(body, '${row['sender_id'] ?? ''}' == currentUserId);
+    if (mediaType.isEmpty) mediaType = mediaUrl.toLowerCase().endsWith('.m4a') || mediaUrl.toLowerCase().endsWith('.mp3') ? 'audio' : 'image';
+    return _Message(body, '${row['sender_id'] ?? ''}' == currentUserId, mediaUrl: mediaUrl, mediaType: mediaType);
+  }
+
   Widget _messageList(List<_Message> items, bool showTyping) => ListView.builder(
         controller: scroll,
         reverse: true,
@@ -225,7 +375,7 @@ class _ChatScreenState extends State<ChatScreen> {
         itemBuilder: (context, index) {
           if (showTyping && index == 0) return const _TypingBubble();
           final message = items[index - (showTyping ? 1 : 0)];
-          return _MessageBubble(message: message, onSpeak: () => speak(message.text));
+          return _MessageBubble(message: message, onSpeak: () => speak(message.text), onPlayMedia: message.mediaUrl == null ? null : () => _playMedia(message.mediaUrl!));
         },
       );
 
@@ -252,7 +402,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     builder: (context, snapshot) {
                       final rows = snapshot.data ?? [];
                       final currentUserId = supabaseClient?.auth.currentUser?.id;
-                      final items = rows.map((row) => _Message('${row['body'] ?? row['content'] ?? row['message'] ?? ''}', '${row['sender_id'] ?? ''}' == currentUserId)).toList().reversed.toList();
+                      final items = rows.map((row) => _messageFromRow(row, currentUserId)).where((message) => message.text.trim().isNotEmpty || message.mediaUrl?.trim().isNotEmpty == true).toList().reversed.toList();
                       if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Unable to load this conversation: ${humraazErrorMessage(snapshot.error!)}', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Retry'))])));
                       for (final row in rows.reversed) {
                         final id = '${row['id'] ?? ''}';
@@ -262,7 +412,12 @@ class _ChatScreenState extends State<ChatScreen> {
                           if (voiceReplyPending && id != voiceReplyBaselineId && id != lastAutoSpokenId) {
                             voiceReplyPending = false;
                             lastAutoSpokenId = id;
-                            unawaited(speak('${row['body'] ?? row['content'] ?? row['message'] ?? ''}'));
+                            final incoming = _messageFromRow(row, currentUserId);
+                            if (incoming.mediaType == 'audio' && incoming.mediaUrl != null) {
+                              unawaited(_playMedia(incoming.mediaUrl!));
+                            } else if (incoming.text.trim().isNotEmpty) {
+                              unawaited(speak(incoming.text));
+                            }
                           }
                           break;
                         }
@@ -276,9 +431,10 @@ class _ChatScreenState extends State<ChatScreen> {
           Padding(
             padding: EdgeInsets.fromLTRB(12, 8, 12, 12 + MediaQuery.viewInsetsOf(context).bottom * 0),
             child: Row(children: [
-              Expanded(child: TextField(controller: input, textInputAction: TextInputAction.send, onSubmitted: (_) => send(), decoration: const InputDecoration(hintText: 'Write a message…', contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12)))),
-              IconButton(tooltip: listening ? 'Stop voice message' : 'Record voice message', onPressed: typing ? null : startVoiceMessage, icon: Icon(listening ? Icons.mic : Icons.mic_none, color: listening ? Colors.red : Palette.emerald)),
-              const SizedBox(width: 4),
+              IconButton(tooltip: 'Upload photo', onPressed: typing ? null : _pickAndUploadPhoto, icon: const Icon(Icons.photo_outlined, color: Palette.emerald)),
+              IconButton(tooltip: recording ? 'Stop and send voice note' : 'Record voice note', onPressed: typing ? null : _toggleVoiceNote, icon: Icon(recording ? Icons.stop_circle_outlined : Icons.graphic_eq, color: recording ? Colors.red : Palette.emerald)),
+              Expanded(child: TextField(controller: input, textInputAction: TextInputAction.send, onSubmitted: (_) => send(), decoration: const InputDecoration(hintText: 'Write a message…', contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12)))),
+              IconButton(tooltip: listening ? 'Stop speech input' : 'Dictate message', onPressed: typing ? null : startVoiceMessage, icon: Icon(listening ? Icons.mic : Icons.mic_none, color: listening ? Colors.red : Palette.emerald)),
               IconButton.filled(onPressed: typing ? null : () => send(), style: IconButton.styleFrom(backgroundColor: Palette.emerald), icon: const Icon(Icons.send, color: Colors.white)),
             ]),
           ),
@@ -289,13 +445,15 @@ class _ChatScreenState extends State<ChatScreen> {
 class _Message {
   final String text;
   final bool mine;
-  const _Message(this.text, this.mine);
+  final String? mediaUrl, mediaType;
+  const _Message(this.text, this.mine, {this.mediaUrl, this.mediaType});
 }
 
 class _MessageBubble extends StatelessWidget {
   final _Message message;
   final VoidCallback onSpeak;
-  const _MessageBubble({required this.message, required this.onSpeak});
+  final VoidCallback? onPlayMedia;
+  const _MessageBubble({required this.message, required this.onSpeak, this.onPlayMedia});
 
   @override
   Widget build(BuildContext context) => Align(
@@ -305,9 +463,13 @@ class _MessageBubble extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 5),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: message.mine ? Palette.emerald : Colors.white, borderRadius: BorderRadius.circular(17)),
-          child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Flexible(child: Text(message.text, style: TextStyle(color: message.mine ? Colors.white : Palette.ink))),
-            if (!message.mine) IconButton(constraints: const BoxConstraints(), padding: const EdgeInsets.only(left: 8), onPressed: onSpeak, icon: const Icon(Icons.volume_up_outlined, size: 18, color: Palette.emerald)),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (message.mediaUrl?.trim().isNotEmpty == true && message.mediaType == 'image')
+              ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(width: 230, height: 210, child: FutureBuilder<String>(future: humraazBackend.resolveStorageUrl('chat-media', message.mediaUrl!), builder: (context, snapshot) => snapshot.hasError ? const Center(child: Text('Could not load inbox media')) : !snapshot.hasData ? const Center(child: CircularProgressIndicator()) : Image.network(snapshot.data!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: Text('Could not load inbox media'))))),
+            if (message.mediaUrl?.trim().isNotEmpty == true && message.mediaType == 'audio')
+              TextButton.icon(onPressed: onPlayMedia, icon: const Icon(Icons.play_circle_outline), label: Text(message.mine ? 'Play voice note' : 'Play voice reply')),
+            if (message.text.trim().isNotEmpty) Text(message.text, style: TextStyle(color: message.mine ? Colors.white : Palette.ink)),
+            if (!message.mine && message.text.trim().isNotEmpty) Align(alignment: Alignment.centerRight, child: IconButton(constraints: const BoxConstraints(), padding: const EdgeInsets.only(left: 8), onPressed: onSpeak, icon: const Icon(Icons.volume_up_outlined, size: 18, color: Palette.emerald))),
           ]),
         ),
       );

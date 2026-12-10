@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:just_audio/just_audio.dart';
 import '../core/demo_data.dart';
 import '../core/supabase_config.dart';
 import '../core/theme.dart';
@@ -15,8 +17,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   List<MatchProfile> allProfiles = profiles;
   List<MatchProfile> visibleProfiles = profiles;
   String? loadError;
+  AudioPlayer? _voiceIntroPlayer;
   MatchProfile get profile => visibleProfiles.isEmpty ? profiles.first : visibleProfiles[index % visibleProfiles.length];
   @override void initState() { super.initState(); _loadProfiles(); }
+  @override void dispose() { _voiceIntroPlayer?.dispose(); super.dispose(); }
   Future<void> _loadProfiles() async {
     if (!hasSupabase || supabaseClient?.auth.currentUser == null) return;
     setState(() { loading = true; loadError = null; });
@@ -45,7 +49,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final rawName = '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? ''}'.trim();
     final firstName = rawName.isEmpty ? 'New Humraaz member' : rawName;
     final fullName = row['last_name'] == null || '${row['last_name']}'.trim().isEmpty ? firstName : '$firstName ${row['last_name']}';
-    return MatchProfile(id: id, name: fullName, age: age, city: '${row['city'] ?? 'South Asia'}', profession: '${row['profession'] ?? 'Getting to know each other'}', sect: '${row['sect'] ?? 'Muslim'}', compatibility: 88, prompt: '${row['prompt'] ?? (row['prompts'] is List && (row['prompts'] as List).isNotEmpty ? (row['prompts'] as List).first : 'Tell me about what matters most to you.')}', bio: '${row['bio'] ?? row['about'] ?? ''}', image: '${photoUrl ?? ''}', verified: row['verified'] == true, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id), details: row);
+    final profileData = row['profile_data'];
+    final voiceUrl = profileData is Map ? profileData['voice_sample_url'] as String? : row['voice_sample_url'] as String?;
+    return MatchProfile(id: id, name: fullName, age: age, city: '${row['city'] ?? 'South Asia'}', profession: '${row['profession'] ?? 'Getting to know each other'}', sect: '${row['sect'] ?? 'Muslim'}', compatibility: 88, prompt: '${row['prompt'] ?? (row['prompts'] is List && (row['prompts'] as List).isNotEmpty ? (row['prompts'] as List).first : 'Tell me about what matters most to you.')}', bio: '${row['bio'] ?? row['about'] ?? ''}', image: '${photoUrl ?? ''}', verified: row['verified'] == true, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id), details: row, voiceSampleUrl: voiceUrl);
   }
   String _imageUrl(MatchProfile p) => p.image.isEmpty ? '' : p.image.startsWith('http') ? p.image : 'https://images.unsplash.com/${p.image}?auto=format&fit=crop&w=1000&q=85';
   Future<void> move(bool like) async {
@@ -91,6 +97,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       Text('${p.city} · ${p.profession}', style: const TextStyle(color: Palette.muted)),
       const SizedBox(height: 18),
       _DetailCard(title: 'A little about me', body: p.bio.isEmpty ? 'This member is still writing their introduction.' : p.bio),
+      if (p.voiceSampleUrl != null && p.voiceSampleUrl!.isNotEmpty)
+        _DetailCard(title: 'Voice introduction', body: 'Tap to hear ${p.name}\u2019s voice intro.', action: SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: () => _playVoiceIntro(p), icon: const Icon(Icons.play_circle_outline), label: const Text('Play voice intro')))),
       _DetailCard(title: 'The details that matter', body: '', action: Column(children: [fact('Education', data['education']), fact('Marriage timeline', data['marriage_timeline']), fact('Family', data['family_type']), fact('Height', data['height_cm'] == null ? data['height'] : '${data['height_cm']} cm'), fact('Prayer', data['prayer_frequency']), fact('Religion', data['religion']), fact('Marital status', data['maritalStatus']), fact('Area', data['area']), fact('Looking for', data['lookingFor']), fact('Father / guardian occupation', data['fatherOccupation']), fact('Mother occupation', data['motherOccupation']), fact('Siblings', data['siblings']), fact('Biradari', data['caste'])])),
       for (var i = 0; i < promptCards.length; i++) _DetailCard(title: 'A little prompt', body: '${promptCards[i]}'),
       if (promptCards.isEmpty) _DetailCard(title: 'A little prompt', body: p.prompt),
@@ -122,6 +130,20 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       await humraazBackend.sendMessage(threadId: threadId, content: note);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Your compliment was sent.')));
     } catch (error) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send compliment: ${humraazErrorMessage(error)}'))); }
+  }
+
+  Future<void> _playVoiceIntro(MatchProfile p) async {
+    final sample = p.voiceSampleUrl?.trim();
+    if (sample == null || sample.isEmpty) return;
+    try {
+      final url = await humraazBackend.resolveStorageUrl('voice-samples', sample);
+      await _voiceIntroPlayer?.stop();
+      _voiceIntroPlayer ??= AudioPlayer();
+      await _voiceIntroPlayer!.setUrl(url);
+      unawaited(_voiceIntroPlayer!.play());
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not play voice intro: ${humraazErrorMessage(error)}')));
+    }
   }
   void _applyFilters() {
     final query = searchQuery.trim().toLowerCase();

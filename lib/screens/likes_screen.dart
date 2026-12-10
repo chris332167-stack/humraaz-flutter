@@ -41,7 +41,7 @@ class _LikesScreenState extends State<LikesScreen> {
           final id = '${row['id'] ?? ''}';
           final birth = DateTime.tryParse('${row['date_of_birth'] ?? ''}');
           final age = row['age'] is int ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
-          return MatchProfile(id: id, name: '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? 'New Humraaz member'}', age: age, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? row['about'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id), details: row);
+          return MatchProfile(id: id, name: '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? 'New Humraaz member'}', age: age, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? row['about'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id), details: row, voiceSampleUrl: row['voiceSampleUrl'] ?? row['voice_sample_url']);
         }).toList();
         visible = [...profiles, ...liveProfiles];
       });
@@ -93,7 +93,9 @@ class _LikesScreenState extends State<LikesScreen> {
       final threadId = await humraazBackend.getOrCreateThread(profile.id);
       final gender = '${profile.details['gender'] ?? ''}';
       final genderQuery = gender.isEmpty ? '' : '&gender=${Uri.encodeQueryComponent(gender)}';
-      if (mounted) context.push('/chat/${Uri.encodeComponent(profile.name)}?threadId=${Uri.encodeQueryComponent(threadId)}&profileId=${Uri.encodeQueryComponent(profile.id)}$genderQuery');
+      final voiceUrl = profile.voiceSampleUrl ?? '';
+      final voiceQuery = voiceUrl.isEmpty ? '' : '&voiceSampleUrl=${Uri.encodeQueryComponent(voiceUrl)}';
+      if (mounted) context.push('/chat/${Uri.encodeComponent(profile.name)}?threadId=${Uri.encodeQueryComponent(threadId)}&profileId=${Uri.encodeQueryComponent(profile.id)}$genderQuery$voiceQuery');
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open conversation: ${humraazErrorMessage(error)}'), action: SnackBarAction(label: 'Retry', onPressed: () { _openChat(profile); })));
     }

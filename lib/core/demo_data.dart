@@ -3,12 +3,13 @@ class MatchProfile {
   final int age, compatibility;
   final bool verified, online, blurPhotos, matched;
   final Map<String, dynamic> details;
-  const MatchProfile({this.id = '', required this.name, required this.city, required this.profession, required this.sect, required this.prompt, required this.bio, required this.image, required this.age, required this.compatibility, this.verified = true, this.online = true, this.blurPhotos = false, this.matched = false, this.details = const {}});
+  final String? voiceSampleUrl;
+  const MatchProfile({this.id = '', required this.name, required this.city, required this.profession, required this.sect, required this.prompt, required this.bio, required this.image, required this.age, required this.compatibility, this.verified = true, this.online = true, this.blurPhotos = false, this.matched = false, this.details = const {}, this.voiceSampleUrl});
 
-  MatchProfile copyWith({bool? blurPhotos, bool? matched}) => MatchProfile(
+  MatchProfile copyWith({bool? blurPhotos, bool? matched, String? voiceSampleUrl}) => MatchProfile(
         id: id, name: name, city: city, profession: profession, sect: sect, prompt: prompt, bio: bio, image: image,
         age: age, compatibility: compatibility, verified: verified, online: online,
-        blurPhotos: blurPhotos ?? this.blurPhotos, matched: matched ?? this.matched, details: details,
+        blurPhotos: blurPhotos ?? this.blurPhotos, matched: matched ?? this.matched, details: details, voiceSampleUrl: voiceSampleUrl ?? this.voiceSampleUrl,
       );
 }
 

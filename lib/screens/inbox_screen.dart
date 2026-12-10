@@ -38,6 +38,7 @@ class _InboxScreenState extends State<InboxScreen> {
           'message': '${row['last_message'] ?? ''}',
           'time': '${row['updated_at'] ?? row['created_at'] ?? ''}',
           'image': '${row['photo_url'] ?? ''}',
+          'voiceSampleUrl': '${row['other_user_voice_sample_url'] ?? ''}',
         }).toList();
         final starterThreads = demoThreads.map((row) => row.map((key, value) => MapEntry(key, value))).toList();
         threads = [...starterThreads, ...liveThreads];
@@ -58,9 +59,11 @@ class _InboxScreenState extends State<InboxScreen> {
     final profileQuery = otherUserId == null || otherUserId.isEmpty ? '' : '&profileId=${Uri.encodeQueryComponent(otherUserId)}';
     final gender = '${thread['gender'] ?? ''}';
     final genderQuery = gender.isEmpty ? '' : '&gender=${Uri.encodeQueryComponent(gender)}';
+    final voiceUrl = thread['voiceSampleUrl'] ?? '';
+    final voiceQuery = voiceUrl.isEmpty ? '' : '&voiceSampleUrl=${Uri.encodeQueryComponent(voiceUrl)}';
     final query = id != null && id.isNotEmpty
-        ? '?threadId=${Uri.encodeQueryComponent(id)}$profileQuery$genderQuery'
-        : gender.isEmpty ? '' : '?gender=${Uri.encodeQueryComponent(gender)}';
+        ? '?threadId=${Uri.encodeQueryComponent(id)}$profileQuery$genderQuery$voiceQuery'
+        : gender.isEmpty ? '' : '?gender=${Uri.encodeQueryComponent(gender)}$voiceQuery';
     context.push('/chat/${Uri.encodeComponent(thread['name'] ?? 'Your match')}$query');
   }
 

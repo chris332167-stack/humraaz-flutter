@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/supabase_config.dart';
@@ -61,6 +62,7 @@ class HumraazBackend {
       'display_name': row['display_name'],
       'blur_photos': row['photo_blurred'] == true,
       'photos': row['gallery_paths'] ?? const <String>[],
+      'voiceSampleUrl': data is Map ? data['voice_sample_url'] : null,
     };
   }
 
@@ -131,11 +133,40 @@ class HumraazBackend {
       await _client.rpc('submit_live_selfie', params: {'new_selfie_path': selfiePath});
     } catch (rpcError) {
       try {
-        await _client.from('member_profiles').update({'selfie_path': selfiePath, 'selfie_status': 'Selfie Pending Verification'}).eq('id', userId);
-      } catch (databaseError) {
-        throw StateError('Selfie submission failed. RPC: ${humraazErrorMessage(rpcError)}. Direct profile update: ${humraazErrorMessage(databaseError)}. Check the selfie path and member_profiles update access, then retry.');
+        final values = {'selfie_path': selfiePath, 'verification_status': 'pending', 'updated_at': DateTime.now().toUtc().toIso8601String()};
+        final byId = await _client.from('profiles').update(values).eq('id', userId).select('id');
+        if (byId.isEmpty) {
+          final byUserId = await _client.from('profiles').update(values).eq('user_id', userId).select('user_id');
+          if (byUserId.isEmpty) throw StateError('No matching profiles row was found.');
+        }
+      } catch (profilesError) {
+        try {
+          await _client.from('member_profiles').update({'selfie_path': selfiePath, 'selfie_status': 'Selfie Pending Verification'}).eq('id', userId);
+        } catch (memberProfilesError) {
+          throw StateError('Selfie submission failed. RPC: ${humraazErrorMessage(rpcError)}. profiles fallback: ${humraazErrorMessage(profilesError)}. member_profiles fallback: ${humraazErrorMessage(memberProfilesError)}.');
+        }
       }
     }
+  }
+
+  Future<String> uploadChatMedia({required String threadId, required Uint8List bytes, required String mediaType, required String extension, required String contentType}) async {
+    final id = userId;
+    final path = '$id/chat/$threadId/${DateTime.now().microsecondsSinceEpoch}.$extension';
+    await _client.storage.from('chat-media').uploadBinary(path, bytes, fileOptions: FileOptions(upsert: true, contentType: contentType));
+    await _client.from('chat_messages').insert({'thread_id': threadId, 'sender_id': id, 'body': mediaType == 'image' ? 'Photo' : 'Voice note', 'media_url': path, 'media_type': mediaType});
+    return path;
+  }
+
+  Future<String> resolveStorageUrl(String bucketName, String path) async {
+    final uri = Uri.tryParse(path);
+    if (uri?.hasScheme == true) return path;
+    final objectPath = path.startsWith('$bucketName/') ? path.substring(bucketName.length + 1) : path;
+    return _client.storage.from(bucketName).createSignedUrl(objectPath, 3600);
+  }
+
+  Future<dynamic> synthesizeVoice({required String text, required String gender, required String profileId}) async {
+    final response = await _client.functions.invoke('tts-voice', body: {'text': text, 'gender': gender, 'profileId': profileId});
+    return response.data;
   }
 
   Future<String?> loadVoiceGender(String profileId) async {
@@ -227,6 +258,7 @@ class HumraazBackend {
       thread['other_user_name'] = profile?['display_name'] ?? profile?['first_name'] ?? 'Your match';
       thread['other_user_gender'] = profile?['gender'] ?? '';
       thread['photo_url'] = profile?['photo_url'] ?? profile?['avatar_url'] ?? '';
+      thread['other_user_voice_sample_url'] = profile?['voiceSampleUrl'] ?? profile?['voice_sample_url'] ?? '';
       final latest = await _client.from('chat_messages').select('body,created_at').eq('thread_id', thread['id']).order('created_at', ascending: false).limit(1);
       if (latest.isNotEmpty) thread['last_message'] = latest.first['body'];
     }

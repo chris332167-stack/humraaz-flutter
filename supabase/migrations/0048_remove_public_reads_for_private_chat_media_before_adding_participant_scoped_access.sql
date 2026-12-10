@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS "Anyone can view public chat and voice media" ON storage.objects;
