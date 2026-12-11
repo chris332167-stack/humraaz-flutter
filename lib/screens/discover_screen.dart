@@ -13,7 +13,7 @@ import '../widgets/profile_photo.dart';
 
 class DiscoverScreen extends StatefulWidget { const DiscoverScreen({super.key}); @override State<DiscoverScreen> createState() => _DiscoverScreenState(); }
 class _DiscoverScreenState extends State<DiscoverScreen> {
-  int index = 0, photo = 0, quickFilter = 0; int? previous; double swipeDistance = 0; RangeValues age = const RangeValues(18, 100); bool verified = false, loading = false, liking = false; String searchQuery = '', sectFilter = 'Any', ownCity = ''; Set<String> selectedCities = {};
+  int index = 0, photo = 0, quickFilter = 0; int? previous; double swipeDistance = 0; RangeValues age = const RangeValues(18, 100); bool verified = false, loading = false, liking = false; String searchQuery = '', sectFilter = 'Any', ownCity = '', targetGender = ''; Set<String> selectedCities = {};
   List<MatchProfile> allProfiles = [];
   List<MatchProfile> visibleProfiles = [];
   String? loadError;
@@ -26,13 +26,14 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     setState(() { loading = true; loadError = null; });
     try {
       final ownProfile = await humraazBackend.loadOwnProfile();
-      final ownGender = '${ownProfile?['gender'] ?? ''}'.toLowerCase();
+      final ownGender = '${ownProfile?['gender'] ?? ''}'.trim().toLowerCase();
       ownCity = '${ownProfile?['city'] ?? ''}';
       if (ownGender != 'male' && ownGender != 'female') throw StateError('Choose your gender in your profile before discovering members.');
-      final rows = await humraazBackend.discoverProfiles(gender: ownGender == 'male' ? 'female' : 'male');
+      targetGender = ownGender == 'male' ? 'female' : 'male';
+      final rows = await humraazBackend.discoverProfiles(gender: targetGender);
       final matchedIds = await humraazBackend.loadMatchedProfileIds();
       if (!mounted) return;
-      final liveProfiles = rows.map((row) => _fromRow(row, matchedIds)).toList();
+      final liveProfiles = rows.where((row) => '${row['gender'] ?? ''}'.trim().toLowerCase() == targetGender).map((row) => _fromRow(row, matchedIds)).toList();
       allProfiles = liveProfiles;
       _applyFilters();
     } catch (error) {
@@ -54,7 +55,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final fullName = row['last_name'] == null || '${row['last_name']}'.trim().isEmpty ? firstName : '$firstName ${row['last_name']}';
     final profileData = row['profile_data'];
     final voiceUrl = profileData is Map ? profileData['voice_sample_url'] as String? : row['voice_sample_url'] as String?;
-    return MatchProfile(id: id, name: fullName, age: age, city: '${row['city'] ?? 'South Asia'}', profession: '${row['profession'] ?? 'Getting to know each other'}', sect: '${row['sect'] ?? 'Muslim'}', compatibility: 88, prompt: '${row['prompt'] ?? (row['prompts'] is List && (row['prompts'] as List).isNotEmpty ? (row['prompts'] as List).first : 'Tell me about what matters most to you.')}', bio: '${row['bio'] ?? row['about'] ?? ''}', image: '${photoUrl ?? ''}', verified: row['verified'] == true, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id), details: row, voiceSampleUrl: voiceUrl);
+    final privatePhotos = row['private_photos'] == true || (profileData is Map && profileData['private_photos'] == true);
+    return MatchProfile(id: id, name: fullName, age: age, city: '${row['city'] ?? 'South Asia'}', profession: '${row['profession'] ?? 'Getting to know each other'}', sect: '${row['sect'] ?? 'Muslim'}', compatibility: 88, prompt: '${row['prompt'] ?? (row['prompts'] is List && (row['prompts'] as List).isNotEmpty ? (row['prompts'] as List).first : 'Tell me about what matters most to you.')}', bio: '${row['bio'] ?? row['about'] ?? ''}', image: '${photoUrl ?? ''}', verified: row['verified'] == true, blurPhotos: privatePhotos, matched: matchedIds.contains(id), details: row, voiceSampleUrl: voiceUrl);
   }
   String _imageUrl(MatchProfile p) => p.image.isEmpty ? '' : p.image.startsWith('http') ? p.image : 'https://images.unsplash.com/${p.image}?auto=format&fit=crop&w=1000&q=85';
   Future<void> move(bool like) async {
@@ -160,7 +162,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   }
   void _applyFilters() {
     final query = searchQuery.trim().toLowerCase();
-    setState(() { visibleProfiles = allProfiles.where((p) { final text = '${p.name} ${p.city} ${p.profession} ${p.sect}'.toLowerCase(); return p.age >= age.start.round() && p.age <= age.end.round() && (selectedCities.isEmpty || selectedCities.contains(p.city)) && (sectFilter == 'Any' || sectFilter.toLowerCase() == p.sect.toLowerCase()) && (!verified || p.verified) && (query.isEmpty || text.contains(query)) && (quickFilter != 1 || p.city.toLowerCase() == ownCity.toLowerCase()) && (quickFilter != 2 || p.verified) && (quickFilter != 3 || (p.voiceSampleUrl?.isNotEmpty ?? false)); }).toList(); index = 0; });
+    setState(() { visibleProfiles = allProfiles.where((p) { final text = '${p.name} ${p.city} ${p.profession} ${p.sect}'.toLowerCase(); final normalizedGender = '${p.details['gender'] ?? ''}'.trim().toLowerCase(); return normalizedGender == targetGender && p.age >= age.start.round() && p.age <= age.end.round() && (selectedCities.isEmpty || selectedCities.contains(p.city)) && (sectFilter == 'Any' || sectFilter.toLowerCase() == p.sect.toLowerCase()) && (!verified || p.verified) && (query.isEmpty || text.contains(query)) && (quickFilter != 1 || p.city.toLowerCase() == ownCity.toLowerCase()) && (quickFilter != 2 || p.verified) && (quickFilter != 3 || (p.voiceSampleUrl?.isNotEmpty ?? false)); }).toList(); index = 0; });
   }
   Future<void> _filters() async {
     final result = await showModalBottomSheet<DiscoverFilters>(context: context, isScrollControlled: true, builder: (_) => DiscoverFilterSheet(initial: DiscoverFilters(query: searchQuery, cities: selectedCities, age: age, sect: sectFilter, verifiedOnly: verified)));

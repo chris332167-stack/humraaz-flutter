@@ -35,6 +35,8 @@ class _ChatScreenState extends State<ChatScreen> {
   final imagePicker = ImagePicker();
   final speech = stt.SpeechToText();
   final List<_Message> messages = [];
+  final List<Map<String, dynamic>> _chatHistory = [];
+  Map<String, dynamic> recipientProfile = {};
   bool typing = false, wali = false, listening = false, recording = false, voiceReady = false, voiceReplyPending = false;
   String voiceGender = 'female';
   String? latestIncomingMessageId, voiceReplyBaselineId, lastAutoSpokenId;
@@ -65,10 +67,21 @@ class _ChatScreenState extends State<ChatScreen> {
     String? aiReply;
     Object? sendFailure;
     try {
+      final contextHistory = [..._chatHistory, {'role': 'user', 'content': text}];
+      recipientProfile = {'name': widget.name, 'gender': widget.profileGender};
       if (widget.threadId != null && hasSupabase) {
         await humraazBackend.sendMessage(threadId: widget.threadId!, content: text);
+        if (widget.otherUserId != null) {
+          try { recipientProfile = await humraazBackend.loadChatProfile(widget.otherUserId!); } catch (_) {}
+        }
+        try {
+          aiReply = await humraazBackend.humraazChatReply(message: text, history: contextHistory, recipientProfile: recipientProfile);
+        } catch (_) {
+          aiReply = humraazKnowledgeReply(text, profile: recipientProfile, history: contextHistory);
+        }
+        await humraazBackend.sendBotReply(threadId: widget.threadId!, content: aiReply!);
       } else if (widget.name.toLowerCase().contains('concierge')) {
-        aiReply = humraazKnowledgeReply(text);
+        aiReply = humraazKnowledgeReply(text, profile: recipientProfile, history: contextHistory);
       }
     } catch (error) {
       voiceReplyPending = false;
@@ -97,8 +110,14 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       final reply = aiReply?.trim().isNotEmpty == true
           ? aiReply!.trim()
-          : 'Alhamdulillah, that sounds meaningful. What does a peaceful and happy home look like to you?';
-      setState(() { typing = false; messages.insert(0, _Message(reply, false)); });
+          : humraazKnowledgeReply(text, profile: recipientProfile, history: [..._chatHistory, {'role': 'user', 'content': text}]);
+      setState(() {
+        typing = false;
+        messages.insert(0, _Message(reply, false));
+        if (widget.threadId == null) {
+          _chatHistory.addAll([{'role': 'user', 'content': text}, {'role': 'assistant', 'content': reply}]);
+        }
+      });
       if (voiceMessage) unawaited(speak(reply));
     });
   }
@@ -414,8 +433,15 @@ class _ChatScreenState extends State<ChatScreen> {
                     stream: humraazBackend.watchMessages(widget.threadId!),
                     builder: (context, snapshot) {
                       final rows = snapshot.data ?? [];
+                      final orderedRows = rows.toList()..sort((a, b) => '${a['created_at'] ?? ''}'.compareTo('${b['created_at'] ?? ''}'));
                       final currentUserId = supabaseClient?.auth.currentUser?.id;
-                      final items = rows.map((row) => _messageFromRow(row, currentUserId)).where((message) => message.text.trim().isNotEmpty || message.mediaUrl?.trim().isNotEmpty == true).toList().reversed.toList();
+                      _chatHistory
+                        ..clear()
+                        ..addAll(orderedRows.skip(orderedRows.length > 20 ? orderedRows.length - 20 : 0).map((row) => {
+                          'role': '${row['sender_id'] ?? ''}' == currentUserId ? 'user' : 'assistant',
+                          'content': '${row['body'] ?? ''}',
+                        }));
+                      final items = orderedRows.map((row) => _messageFromRow(row, currentUserId)).where((message) => message.text.trim().isNotEmpty || message.mediaUrl?.trim().isNotEmpty == true).toList().reversed.toList();
                       if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Unable to load this conversation: ${humraazErrorMessage(snapshot.error!)}', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: () => setState(() {}), icon: const Icon(Icons.refresh), label: const Text('Retry'))])));
                       for (final row in rows.reversed) {
                         final id = '${row['id'] ?? ''}';
@@ -435,7 +461,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           break;
                         }
                       }
-                      return _messageList(items, false);
+                      return _messageList(items, typing);
                     },
                   )
                 : _messageList(messages, typing),

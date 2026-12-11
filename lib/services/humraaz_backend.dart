@@ -62,7 +62,8 @@ class HumraazBackend {
       if (data is Map) ...Map<String, dynamic>.from(data),
       'id': row['id'],
       'display_name': row['display_name'],
-      'blur_photos': row['photo_blurred'] == true,
+      'private_photos': data is Map && data['private_photos'] == true,
+      'blur_photos': data is Map && data['private_photos'] == true,
       'photos': row['gallery_paths'] ?? const <String>[],
       'voiceSampleUrl': data is Map ? data['voice_sample_url'] : null,
     };
@@ -176,8 +177,10 @@ class HumraazBackend {
 
   Future<List<Map<String, dynamic>>> discoverProfiles({required String gender}) async {
     try {
-      final result = await _client.rpc('list_verified_members');
-      final rows = List<Map<String, dynamic>>.from(result).where((row) => '${row['gender'] ?? ''}'.toLowerCase() == gender.toLowerCase()).toList();
+      final normalizedGender = gender.trim().toLowerCase();
+      if (normalizedGender != 'male' && normalizedGender != 'female') return [];
+      final result = await _client.rpc('list_verified_members_for_gender', params: {'p_gender': normalizedGender});
+      final rows = List<Map<String, dynamic>>.from(result).where((row) => '${row['gender'] ?? ''}'.trim().toLowerCase() == normalizedGender).toList();
       final galleryResult = await _client.rpc('list_visible_member_galleries');
       final galleries = <String, List<String>>{};
       for (final gallery in List<Map<String, dynamic>>.from(galleryResult)) {
@@ -198,7 +201,8 @@ class HumraazBackend {
           'city': row['city'],
           'bio': row['about'],
           'verified': row['is_verified'],
-          'blur_photos': row['photo_blurred'],
+          'private_photos': row['private_photos'] == true,
+          'blur_photos': row['private_photos'] == true,
           'photo_url': photoUrl,
           'voice_sample_url': row['voice_sample_url'],
           'profile_data': {
@@ -307,8 +311,37 @@ class HumraazBackend {
     return threads;
   }
 
+  Future<Map<String, dynamic>> loadChatProfile(String profileId) async {
+    final profiles = await loadProfilesByIds([profileId]);
+    if (profiles.isEmpty) return {'name': 'Your match'};
+    final profile = profiles.first;
+    final birth = DateTime.tryParse('${profile['date_of_birth'] ?? profile['profile_data']?['date_of_birth'] ?? ''}');
+    final calculatedAge = birth == null ? null : DateTime.now().year - birth.year - (DateTime.now().month < birth.month || (DateTime.now().month == birth.month && DateTime.now().day < birth.day) ? 1 : 0);
+    return {
+      'name': profile['display_name'] ?? profile['first_name'] ?? 'Your match',
+      'age': profile['age'] ?? profile['profile_data']?['age'] ?? calculatedAge,
+      'city': profile['city'] ?? profile['profile_data']?['city'],
+      'profession': profile['profession'] ?? profile['profile_data']?['profession'],
+      'education': profile['education'] ?? profile['profile_data']?['education'],
+      'bio': profile['bio'] ?? profile['about'] ?? profile['profile_data']?['bio'] ?? profile['profile_data']?['about'],
+      'sect': profile['sect'] ?? profile['profile_data']?['sect'],
+      'gender': profile['gender'] ?? profile['profile_data']?['gender'],
+    };
+  }
+
+  Future<String> humraazChatReply({required String message, required List<Map<String, dynamic>> history, required Map<String, dynamic> recipientProfile}) async {
+    final data = await _client.functions.invoke('humraaz-chat', body: {
+      'message': message,
+      'history': history,
+      'profile': recipientProfile,
+    });
+    if (data.data is Map && data.data['reply'] is String) return data.data['reply'] as String;
+    throw StateError('The Humraaz chat service returned an invalid response.');
+  }
+
   Future<String> getOrCreateThread(String targetUserId) async => '${await _client.rpc('start_peer_chat', params: {'target_user_id': targetUserId})}';
   Future<void> sendMessage({required String threadId, required String content}) async { await _client.from('chat_messages').insert({'thread_id': threadId, 'sender_id': userId, 'body': content}); }
+  Future<void> sendBotReply({required String threadId, required String content}) async { await _client.from('chat_messages').insert({'thread_id': threadId, 'sender_id': null, 'is_bot': true, 'body': content}); }
   Stream<List<Map<String, dynamic>>> watchMessages(String threadId) => _client.from('chat_messages').stream(primaryKey: ['id']).eq('thread_id', threadId).map((rows) => List<Map<String, dynamic>>.from(rows));
   Future<dynamic> invoke(String function, Map<String, dynamic> body) async => (await _client.functions.invoke(function, body: body)).data;
   Future<void> deleteOwnAccount() async { await _client.functions.invoke('delete-own-account'); }

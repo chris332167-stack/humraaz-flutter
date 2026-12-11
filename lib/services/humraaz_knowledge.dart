@@ -14,32 +14,75 @@ String? humraazBoundaryReply(String message) {
   return null;
 }
 
-String humraazKnowledgeReply(String message) {
+String humraazKnowledgeReply(
+  String message, {
+  Map<String, dynamic> profile = const {},
+  List<Map<String, dynamic>> history = const [],
+}) {
   final boundary = humraazBoundaryReply(message);
   if (boundary != null) return boundary;
-  final text = message.toLowerCase();
+  final text = message.toLowerCase().trim();
+  final city = '${profile['city'] ?? ''}'.trim();
+  final profession = '${profile['profession'] ?? ''}'.trim();
+  final bio = '${profile['bio'] ?? ''}'.trim();
+  final feminine = '${profile['gender'] ?? ''}'.trim().toLowerCase() == 'female';
+  final previousReplies = history.reversed
+      .where((item) => item['role'] == 'assistant')
+      .map((item) => '${item['content'] ?? ''}'.toLowerCase())
+      .toList();
+  final lastReply = previousReplies.isEmpty ? '' : previousReplies.first;
+  String fresh(List<String> options) {
+    final unused = options.where((option) => option.toLowerCase() != lastReply).toList();
+    return unused.isEmpty ? options.first : unused.first;
+  }
+
+  if (RegExp(r'^(hi|hello|hey|salam|salaam|assalam.?o.?alaikum|assalamu.?alaikum)[!.?,\s]*$').hasMatch(text)) {
+    return fresh([
+      'Walaikum Assalam! Hello, kesy ho?',
+      'Hey! Main theek hoon, aap sunao kesy ho?',
+      'Wa Alaikum Assalam 😊 Aap ka din kaisa ja raha hai?',
+    ]);
+  }
+  if (RegExp(r'\b(kahan se ho|kidhar se ho|where are you from|which city|aap kahan rehte)\b').hasMatch(text)) {
+    if (city.isNotEmpty && profession.isNotEmpty) {
+      return 'Main $city se hoon, yahan ${profession.toLowerCase()} ke taur par kaam ${feminine ? 'karti' : 'karta'} hoon. Aap kahan se hain?';
+    }
+    if (city.isNotEmpty) return 'Main $city se hoon. Aap kahan se hain?';
+    return 'Main Pakistan se hoon. Aap kis shehar se hain?';
+  }
+  if (RegExp(r'\b(family|family values|values|ghar|khandan|parents|home|peaceful|happy home)\b').hasMatch(text)) {
+    final bioDetail = bio.isEmpty ? '' : ' Meri profile mein bhi ${bio.length > 100 ? '${bio.substring(0, 97)}…' : bio}';
+    return 'Mere liye family ka matlab ek doosre ki izzat, mushkil waqt mein saath, aur khul kar baat karna hai.$bioDetail Aap ke ghar mein kaunsi value sab se zyada important hai?';
+  }
+  if (RegExp(r'\b(privacy|photo|selfie|data)\b').hasMatch(text)) {
+    return 'Aap ki privacy important hai. Main personal photos, contact details ya off-platform baat share nahi karta; Humraaz par respectful guftagu hi behtar hai.';
+  }
+  if (RegExp(r'\b(how are you|kesy ho|kaise ho|theek ho)\b').hasMatch(text)) {
+    return fresh(['Alhamdulillah, main theek hoon. Aap sunayein, aaj ka din kaisa raha?', 'Main bilkul theek, shukriya 😊 Aap ka kya haal hai?']);
+  }
+  if (RegExp(r'\b(what do you do|profession|job|work|kaam kya|kya karte)\b').hasMatch(text) && profession.isNotEmpty) {
+    return 'Main ${profession.toLowerCase()} hoon${city.isEmpty ? '' : ' aur $city mein kaam ${feminine ? 'karti' : 'karta'} hoon'}. Aap apne kaam mein sab se zyada kya enjoy karte hain?';
+  }
   if (text.contains('privacy') || text.contains('photo') || text.contains('selfie') || text.contains('data')) {
-    return 'Aap ki privacy bohat important hai. Humraaz par selfie private review ke liye hoti hai, aur photo visibility aap ke settings aur mutual connection ke mutabiq hoti hai. Profile tab mein Privacy & Security khol kar controls dekh sakte hain.';
+    return 'Aap ki privacy bohat important hai. Profile tab mein Privacy & Security se apne controls dekh sakte hain.';
   }
   if (text.contains('wali') || text.contains('guardian') || text.contains('family')) {
-    return 'Bilkul, family ki involvement har ghar mein mukhtalif hoti hai. Aap chat mein Wali mode on kar sakte hain, aur apni expectations profile par araam se share karein. Behtareen rishta khuli aur izzat-daar guftagu se shuru hota hai.';
+    return 'Family ki involvement har ghar mein mukhtalif hoti hai. Aap apni expectations araam se share karein; izzat aur khuli guftagu achi shuruat hoti hai.';
   }
   if (text.contains('safety') || text.contains('report') || text.contains('block')) {
-    return 'Agar kisi baat se discomfort ho, chat ke menu se profile block ya report karein. Report Humraaz review ke liye bheji jati hai; apni personal ya financial details kabhi share na karein.';
+    return 'Agar kisi baat se discomfort ho, chat ke menu se profile block ya report karein. Apni personal ya financial details kabhi share na karein.';
   }
   if (text.contains('like') || text.contains('match') || text.contains('message') || text.contains('chat')) {
-    return 'Discover mein kisi profile ko like karein; jab dono taraf se like ho, mutual match ban jata hai. Phir Matches & Chat se baat shuru kar sakte hain—Assalam-o-Alaikum ek pyara start hai.';
+    return 'Discover mein mutual like hone par match ban jata hai, phir aap araam se baat shuru kar sakte hain.';
   }
   if (text.contains('profile') || text.contains('bio') || text.contains('prompt')) {
-    return 'Achi profile mein clear photos, mukhtasar magar sachcha bio, aur aap ki values nazar aati hain. Profile tab se details complete karein; prompts mein apni asli pasand aur family expectations likhein.';
+    return 'Mujhe apni profile mein sachchi aur meaningful baatein likhna pasand hai. Aap ke liye partner mein sab se important quality kya hai?';
   }
-  if (text.contains('plan') || text.contains('payment') || text.contains('subscription')) {
-    return 'Aap ka Basic plan profile aur introductions ke liye hai. Paid membership/payment options app mein enable hon to Your Plan section se details dekhein; kisi shakhs ko direct payment na bhejein.';
-  }
-  if (text.contains('assalam') || text.contains('salaam') || text.contains('hello') || text.contains('hi ')) {
-    return 'Wa-Alaikum-Salaam! Khush aamdeed. Main Humraaz Concierge hoon—profile, privacy, family involvement, ya thoughtful introductions ke hawale se kya maloom karna chahenge?';
-  }
-  return 'Samajh gaya. Humraaz par hum izzat, sachchai, family values, aur safe introductions ko ahmiyat dete hain. Aap apni priorities thori aur detail se batayein, main relevant guidance share karta hoon.';
+  return fresh([
+    'Achha, samajh rahi hoon. Aap is bare mein thora aur batayein?',
+    'Yeh interesting hai. Aap ke liye is mein sab se important baat kya hai?',
+    'Haan, bilkul. Aap ki apni soch is bare mein kya hai?',
+  ]);
 }
 
 int humraazVoiceSeed(String profileId) => profileId.codeUnits.fold(17, (value, unit) => (value * 31 + unit) & 0x7fffffff);
