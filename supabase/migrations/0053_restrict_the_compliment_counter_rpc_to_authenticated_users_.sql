@@ -1,0 +1,1 @@
+REVOKE ALL ON FUNCTION public.consume_free_compliment() FROM PUBLIC; GRANT EXECUTE ON FUNCTION public.consume_free_compliment() TO authenticated;

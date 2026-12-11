@@ -48,7 +48,7 @@ Map<String, double> humraazVoiceTuning(String profileId, String gender) {
   final seed = humraazVoiceSeed(profileId);
   final female = gender.toLowerCase() == 'female';
   return {
-    'pitch': female ? 1.08 : 0.92,
+    'pitch': (female ? 1.04 : 0.88) + (seed % 7) / 100,
     'rate': (female ? 0.46 : 0.44) + ((seed ~/ 13) % 9) / 100,
   };
 }

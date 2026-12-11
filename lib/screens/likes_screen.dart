@@ -15,7 +15,7 @@ class LikesScreen extends StatefulWidget {
 
 class _LikesScreenState extends State<LikesScreen> {
   int selected = 0;
-  List<MatchProfile> visible = profiles;
+  List<MatchProfile> visible = [];
   bool loading = false;
   String? loadError;
 
@@ -43,12 +43,12 @@ class _LikesScreenState extends State<LikesScreen> {
           final age = row['age'] is int ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
           return MatchProfile(id: id, name: '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? 'New Humraaz member'}', age: age, city: '${row['city'] ?? ''}', profession: '${row['profession'] ?? ''}', sect: '${row['sect'] ?? ''}', prompt: '${row['prompt'] ?? ''}', bio: '${row['bio'] ?? row['about'] ?? ''}', image: '$image', compatibility: 85, blurPhotos: row['blur_photos'] == true, matched: matchedIds.contains(id), details: row, voiceSampleUrl: row['voiceSampleUrl'] ?? row['voice_sample_url']);
         }).toList();
-        visible = [...profiles, ...liveProfiles];
+        visible = liveProfiles;
       });
     } catch (error) {
       if (mounted) {
-        setState(() { loadError = null; visible = profiles; });
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Live likes could not refresh: ${humraazErrorMessage(error)}. Starter profiles remain available.')));
+        setState(() { loadError = humraazErrorMessage(error); visible = []; });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Live likes could not refresh: ${humraazErrorMessage(error)}.')));
       }
     } finally {
       if (mounted) setState(() => loading = false);

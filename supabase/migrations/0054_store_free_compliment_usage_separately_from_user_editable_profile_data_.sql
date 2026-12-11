@@ -1,0 +1,1 @@
+CREATE TABLE public.member_compliment_usage (user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, compliment_count integer NOT NULL DEFAULT 0 CHECK (compliment_count >= 0)); ALTER TABLE public.member_compliment_usage ENABLE ROW LEVEL SECURITY; GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.member_compliment_usage TO service_role;

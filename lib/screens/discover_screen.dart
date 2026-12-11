@@ -13,9 +13,9 @@ import '../widgets/profile_photo.dart';
 
 class DiscoverScreen extends StatefulWidget { const DiscoverScreen({super.key}); @override State<DiscoverScreen> createState() => _DiscoverScreenState(); }
 class _DiscoverScreenState extends State<DiscoverScreen> {
-  int index = 0, photo = 0; int? previous; double swipeDistance = 0; RangeValues age = const RangeValues(18, 100); bool verified = false, loading = false, liking = false; String searchQuery = '', sectFilter = 'Any'; Set<String> selectedCities = {};
-  List<MatchProfile> allProfiles = profiles;
-  List<MatchProfile> visibleProfiles = profiles;
+  int index = 0, photo = 0, quickFilter = 0; int? previous; double swipeDistance = 0; RangeValues age = const RangeValues(18, 100); bool verified = false, loading = false, liking = false; String searchQuery = '', sectFilter = 'Any', ownCity = ''; Set<String> selectedCities = {};
+  List<MatchProfile> allProfiles = [];
+  List<MatchProfile> visibleProfiles = [];
   String? loadError;
   AudioPlayer? _voiceIntroPlayer;
   MatchProfile get profile => visibleProfiles.isEmpty ? profiles.first : visibleProfiles[index % visibleProfiles.length];
@@ -25,17 +25,20 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     if (!hasSupabase || supabaseClient?.auth.currentUser == null) return;
     setState(() { loading = true; loadError = null; });
     try {
-      final rows = await humraazBackend.discoverProfiles();
+      final ownProfile = await humraazBackend.loadOwnProfile();
+      final ownGender = '${ownProfile?['gender'] ?? ''}'.toLowerCase();
+      ownCity = '${ownProfile?['city'] ?? ''}';
+      if (ownGender != 'male' && ownGender != 'female') throw StateError('Choose your gender in your profile before discovering members.');
+      final rows = await humraazBackend.discoverProfiles(gender: ownGender == 'male' ? 'female' : 'male');
       final matchedIds = await humraazBackend.loadMatchedProfileIds();
       if (!mounted) return;
       final liveProfiles = rows.map((row) => _fromRow(row, matchedIds)).toList();
-      allProfiles = [...profiles, ...liveProfiles];
+      allProfiles = liveProfiles;
       _applyFilters();
     } catch (error) {
       if (mounted) {
-        setState(() { loadError = null; allProfiles = profiles; });
-        _applyFilters();
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Live profiles could not refresh: ${humraazErrorMessage(error)}. Curated profiles are still available.')));
+        setState(() { loadError = humraazErrorMessage(error); allProfiles = []; visibleProfiles = []; });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Live profiles could not refresh: ${humraazErrorMessage(error)}.')));
       }
     } finally {
       if (mounted) setState(() => loading = false);
@@ -44,7 +47,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   MatchProfile _fromRow(Map<String, dynamic> row, Set<String> matchedIds) {
     final photoUrl = row['photo_url'] ?? row['avatar_url'];
     final birth = DateTime.tryParse('${row['date_of_birth'] ?? ''}');
-    final age = row['age'] is int ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
+    final age = row['age'] is int && (row['age'] as int) > 0 ? row['age'] as int : birth == null ? 25 : DateTime.now().year - birth.year;
     final id = '${row['id'] ?? ''}';
     final rawName = '${row['first_name'] ?? row['display_name'] ?? row['name'] ?? ''}'.trim();
     final firstName = rawName.isEmpty ? 'New Humraaz member' : rawName;
@@ -85,7 +88,13 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     else if (like) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(current.id.startsWith('seed-') ? 'Starter preview only—likes can be sent to live members.' : 'A thoughtful like has been sent.')));
   }
   void rewind() { if (previous != null) setState(() { index = previous!; previous = null; }); }
-  @override Widget build(BuildContext context) => Column(children: [Padding(padding: const EdgeInsets.fromLTRB(20, 8, 16, 12), child: Row(children: [const BrandLogo(width: 164, height: 48), const Spacer(), IconButton(onPressed: _filters, icon: const Icon(Icons.tune_rounded, color: Palette.emerald))])), if (loading) const LinearProgressIndicator(minHeight: 2), Expanded(child: loadError != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Discover could not load profiles: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadProfiles, icon: const Icon(Icons.refresh), label: const Text('Retry'))]))) : visibleProfiles.isEmpty ? const Center(child: Text('No profiles match these filters.')) : PageView(scrollDirection: Axis.vertical, children: [_profileCard(profile), _details(profile)]))]);
+  @override
+  Widget build(BuildContext context) => Column(children: [
+    Padding(padding: const EdgeInsets.fromLTRB(20, 8, 16, 6), child: Row(children: [const BrandLogo(width: 164, height: 48), const Spacer(), IconButton(onPressed: _filters, icon: const Icon(Icons.tune_rounded, color: Palette.emerald))])),
+    SizedBox(height: 42, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14), children: List.generate(4, (i) => Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ChoiceChip(label: Text(['All', 'Same City', 'Verified', 'Voice Intro'][i]), selected: quickFilter == i, onSelected: (_) { setState(() => quickFilter = i); _applyFilters(); })))),
+    if (loading) const LinearProgressIndicator(minHeight: 2),
+    Expanded(child: loadError != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Discover could not load profiles: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadProfiles, icon: const Icon(Icons.refresh), label: const Text('Retry'))]))) : visibleProfiles.isEmpty ? const Center(child: Text('No profiles match these filters.')) : PageView(scrollDirection: Axis.vertical, children: [_profileCard(profile), _details(profile)])),
+  ]);
   Widget _profileCard(MatchProfile p) => GestureDetector(onHorizontalDragStart: (_) => swipeDistance = 0, onHorizontalDragUpdate: (details) => swipeDistance += details.delta.dx, onHorizontalDragEnd: (details) { final distance = swipeDistance; final velocity = details.primaryVelocity ?? 0; swipeDistance = 0; if (distance < -90 || velocity < -450) move(false); if (distance > 90 || velocity > 450) move(true); }, child: Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: ClipRRect(borderRadius: BorderRadius.circular(24), child: LayoutBuilder(builder: (context, box) => Stack(fit: StackFit.expand, children: [ProfilePhoto(imageUrl: _imageUrl(p), blurred: p.blurPhotos && !p.matched), DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black.withValues(alpha: .22), Colors.transparent, Colors.black.withValues(alpha: .78)]))), Positioned(top: 14, left: 14, right: 14, child: Row(children: List.generate(3, (i) => Expanded(child: Container(height: 3, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(color: i == photo ? Colors.white : Colors.white.withValues(alpha: .38), borderRadius: BorderRadius.circular(4))))))), Positioned.fill(child: Row(children: [Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => photo = (photo + 2)))), Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => setState(() => photo = (photo + 1))))])),  Positioned(top: 30, left: 16, child: Wrap(spacing: 7, children: [if (p.verified) const _Badge(Icons.verified, 'Identity verified', Palette.gold), const _Badge(Icons.circle, 'Active recently', Palette.emerald)])), Positioned(top: 30, right: 15, child: _Badge(Icons.favorite, '${p.compatibility}% match', Palette.ivory, dark: true)), Positioned(left: 20, right: 20, bottom: 99, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${p.name}, ${p.age}', style: const TextStyle(color: Colors.white, fontSize: 31, fontWeight: FontWeight.w800)), const SizedBox(height: 5), Row(children: [const Icon(Icons.location_on, color: Colors.white, size: 15), Text(' ${p.city} · ${p.profession}', style: const TextStyle(color: Colors.white, fontSize: 13))]), const SizedBox(height: 12), Text('“${p.prompt}”', maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 15, fontStyle: FontStyle.italic))])), Positioned(left: 10, right: 10, bottom: 13, child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [_DockAction(icon: Icons.replay, label: 'Rewind', onTap: rewind), _DockAction(icon: Icons.close, label: 'Pass', onTap: () => move(false)), _DockAction(icon: Icons.chat_bubble_outline, label: 'Compliment', onTap: () => _compliment(p)), _DockAction(icon: Icons.favorite, label: liking ? 'Sending…' : 'Like', onTap: () => move(true))]))])))));
   Widget _details(MatchProfile p) {
     final data = p.details;
@@ -115,6 +124,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     if (note == null || note.isEmpty || !mounted) return;
     if (!hasSupabase || p.id.isEmpty || p.id.startsWith('seed-')) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Starter profiles are for browsing; compliments can be sent to live members.'))); return; }
     try {
+      if (!await humraazBackend.consumeFreeCompliment()) {
+        if (mounted) await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(title: const Text('Compliment limit reached'), content: const Text('You’ve used your 10 free compliments. Explore an upgrade in your Profile to keep sending thoughtful notes.'), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Maybe later'))]));
+        return;
+      }
       await humraazBackend.addLike(p.id);
       final threadId = await humraazBackend.getOrCreateThread(p.id);
       await humraazBackend.sendMessage(threadId: threadId, content: note);
@@ -147,7 +160,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   }
   void _applyFilters() {
     final query = searchQuery.trim().toLowerCase();
-    setState(() { visibleProfiles = allProfiles.where((p) { final text = '${p.name} ${p.city} ${p.profession} ${p.sect}'.toLowerCase(); return p.age >= age.start.round() && p.age <= age.end.round() && (selectedCities.isEmpty || selectedCities.contains(p.city)) && (sectFilter == 'Any' || sectFilter.toLowerCase() == p.sect.toLowerCase()) && (!verified || p.verified) && (query.isEmpty || text.contains(query)); }).toList(); index = 0; });
+    setState(() { visibleProfiles = allProfiles.where((p) { final text = '${p.name} ${p.city} ${p.profession} ${p.sect}'.toLowerCase(); return p.age >= age.start.round() && p.age <= age.end.round() && (selectedCities.isEmpty || selectedCities.contains(p.city)) && (sectFilter == 'Any' || sectFilter.toLowerCase() == p.sect.toLowerCase()) && (!verified || p.verified) && (query.isEmpty || text.contains(query)) && (quickFilter != 1 || p.city.toLowerCase() == ownCity.toLowerCase()) && (quickFilter != 2 || p.verified) && (quickFilter != 3 || (p.voiceSampleUrl?.isNotEmpty ?? false)); }).toList(); index = 0; });
   }
   Future<void> _filters() async {
     final result = await showModalBottomSheet<DiscoverFilters>(context: context, isScrollControlled: true, builder: (_) => DiscoverFilterSheet(initial: DiscoverFilters(query: searchQuery, cities: selectedCities, age: age, sect: sectFilter, verifiedOnly: verified)));

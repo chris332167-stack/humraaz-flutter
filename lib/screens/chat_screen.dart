@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -33,18 +34,17 @@ class _ChatScreenState extends State<ChatScreen> {
   final recorder = AudioRecorder();
   final imagePicker = ImagePicker();
   final speech = stt.SpeechToText();
-  final List<_Message> messages = [
-    _Message('Assalam-o-Alaikum! I enjoyed reading about your family traditions.', false),
-    _Message('Wa-Alaikum-Salaam! Thank you, what traditions are special to you?', true),
-  ];
+  final List<_Message> messages = [];
   bool typing = false, wali = false, listening = false, recording = false, voiceReady = false, voiceReplyPending = false;
   String voiceGender = 'female';
   String? latestIncomingMessageId, voiceReplyBaselineId, lastAutoSpokenId;
-  Timer? replyTimer;
+  Timer? replyTimer, recordingTimer;
+  int recordingSeconds = 0;
 
   @override
   void dispose() {
     replyTimer?.cancel();
+    recordingTimer?.cancel();
     speech.stop();
     tts.stop();
     audioPlayer.dispose();
@@ -92,7 +92,8 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     replyTimer?.cancel();
-    replyTimer = Timer(Duration(milliseconds: 1500 + (text.length * 15).clamp(0, 900).toInt()), () {
+    final profilePace = humraazVoiceSeed(_profileId) % 1100;
+    replyTimer = Timer(Duration(milliseconds: 1100 + profilePace + (text.length * 18).clamp(0, 1200).toInt()), () {
       if (!mounted) return;
       final reply = aiReply?.trim().isNotEmpty == true
           ? aiReply!.trim()
@@ -149,6 +150,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _toggleVoiceNote() async {
     if (recording) {
+      recordingTimer?.cancel();
       try {
         final path = await recorder.stop();
         if (mounted) setState(() => recording = false);
@@ -169,7 +171,10 @@ class _ChatScreenState extends State<ChatScreen> {
       }
       final path = '${Directory.systemTemp.path}/humraaz_${DateTime.now().microsecondsSinceEpoch}.m4a';
       await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+      recordingSeconds = 0;
       if (mounted) setState(() => recording = true);
+      recordingTimer?.cancel();
+      recordingTimer = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted && recording) setState(() => recordingSeconds++); });
     } catch (error) {
       if (mounted) _notice('Voice recording could not start: ${humraazErrorMessage(error)}');
     }
@@ -187,6 +192,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _playMedia(String path) async {
     try {
+      await audioPlayer.stop();
+      await tts.stop();
       final url = await humraazBackend.resolveStorageUrl('chat-media', path);
       await audioPlayer.setUrl(url);
       unawaited(audioPlayer.play());
@@ -218,6 +225,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> speak(String text) async {
     try {
+      await audioPlayer.stop();
+      await tts.stop();
       final profileSample = widget.voiceSampleUrl?.trim();
       final samplePath = profileSample?.isNotEmpty == true ? profileSample : _boundarySample(text);
       if (samplePath != null) {
@@ -230,7 +239,8 @@ class _ChatScreenState extends State<ChatScreen> {
       }
       if (!voiceReady) await _configureVoice();
       try {
-        final neural = await humraazBackend.synthesizeVoice(text: text, gender: voiceGender, profileId: _profileId);
+        final tuning = humraazVoiceTuning(_profileId, voiceGender);
+        final neural = await humraazBackend.synthesizeVoice(text: text, gender: voiceGender, profileId: _profileId, pitch: tuning['pitch']!, rate: tuning['rate']!);
         if (await _playNeuralResponse(neural)) return;
       } catch (_) {}
       if (!voiceReady) await _configureVoice();
@@ -291,8 +301,9 @@ class _ChatScreenState extends State<ChatScreen> {
               : await humraazBackend.loadVoiceGender(widget.otherUserId!);
       if (gender == 'male' || gender == 'female') voiceGender = gender!;
     } catch (_) {}
-    try { await tts.setPitch(voiceGender == 'female' ? 1.08 : 0.92); } catch (_) {}
-    try { await tts.setSpeechRate(voiceGender == 'female' ? 0.47 : 0.45); } catch (_) {}
+    final tuning = humraazVoiceTuning(_profileId, voiceGender);
+    try { await tts.setPitch(tuning['pitch']!); } catch (_) {}
+    try { await tts.setSpeechRate(tuning['rate']!); } catch (_) {}
     try {
       final rawVoices = await tts.getVoices;
       final voices = rawVoices is List ? rawVoices.whereType<Map>().map((voice) => Map<String, dynamic>.from(voice)).toList() : <Map<String, dynamic>>[];
@@ -362,9 +373,11 @@ class _ChatScreenState extends State<ChatScreen> {
         }
       } catch (_) {}
     }
-    if (mediaUrl.isEmpty) return _Message(body, '${row['sender_id'] ?? ''}' == currentUserId);
+    final mine = '${row['sender_id'] ?? ''}' == currentUserId;
+    final receipt = !mine ? null : row['read_at'] != null ? 'seen' : row['delivered_at'] != null ? 'delivered' : 'sent';
+    if (mediaUrl.isEmpty) return _Message(body, mine, receipt: receipt);
     if (mediaType.isEmpty) mediaType = mediaUrl.toLowerCase().endsWith('.m4a') || mediaUrl.toLowerCase().endsWith('.mp3') ? 'audio' : 'image';
-    return _Message(body, '${row['sender_id'] ?? ''}' == currentUserId, mediaUrl: mediaUrl, mediaType: mediaType);
+    return _Message(body, mine, mediaUrl: mediaUrl, mediaType: mediaType, receipt: receipt);
   }
 
   Widget _messageList(List<_Message> items, bool showTyping) => ListView.builder(
@@ -433,7 +446,7 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Row(children: [
               IconButton(tooltip: 'Upload photo', onPressed: typing ? null : _pickAndUploadPhoto, icon: const Icon(Icons.photo_outlined, color: Palette.emerald)),
               IconButton(tooltip: recording ? 'Stop and send voice note' : 'Record voice note', onPressed: typing ? null : _toggleVoiceNote, icon: Icon(recording ? Icons.stop_circle_outlined : Icons.graphic_eq, color: recording ? Colors.red : Palette.emerald)),
-              Expanded(child: TextField(controller: input, textInputAction: TextInputAction.send, onSubmitted: (_) => send(), decoration: const InputDecoration(hintText: 'Write a message…', contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12)))),
+              Expanded(child: recording ? _RecordingWaveform(seconds: recordingSeconds) : TextField(controller: input, textInputAction: TextInputAction.send, onSubmitted: (_) => send(), decoration: const InputDecoration(hintText: 'Write a message…', contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12)))),
               IconButton(tooltip: listening ? 'Stop speech input' : 'Dictate message', onPressed: typing ? null : startVoiceMessage, icon: Icon(listening ? Icons.mic : Icons.mic_none, color: listening ? Colors.red : Palette.emerald)),
               IconButton.filled(onPressed: typing ? null : () => send(), style: IconButton.styleFrom(backgroundColor: Palette.emerald), icon: const Icon(Icons.send, color: Colors.white)),
             ]),
@@ -445,8 +458,8 @@ class _ChatScreenState extends State<ChatScreen> {
 class _Message {
   final String text;
   final bool mine;
-  final String? mediaUrl, mediaType;
-  const _Message(this.text, this.mine, {this.mediaUrl, this.mediaType});
+  final String? mediaUrl, mediaType, receipt;
+  const _Message(this.text, this.mine, {this.mediaUrl, this.mediaType, this.receipt});
 }
 
 class _MessageBubble extends StatelessWidget {
@@ -469,10 +482,32 @@ class _MessageBubble extends StatelessWidget {
             if (message.mediaUrl?.trim().isNotEmpty == true && message.mediaType == 'audio')
               TextButton.icon(onPressed: onPlayMedia, icon: const Icon(Icons.play_circle_outline), label: Text(message.mine ? 'Play voice note' : 'Play voice reply')),
             if (message.text.trim().isNotEmpty) Text(message.text, style: TextStyle(color: message.mine ? Colors.white : Palette.ink)),
+            if (message.mine && message.receipt != null) Align(alignment: Alignment.centerRight, child: Icon(message.receipt == 'seen' ? Icons.done_all : message.receipt == 'delivered' ? Icons.done_all : Icons.done, size: 15, color: message.receipt == 'seen' ? Colors.lightBlueAccent : message.mine ? Colors.white70 : Palette.muted)),
             if (!message.mine && message.text.trim().isNotEmpty) Align(alignment: Alignment.centerRight, child: IconButton(constraints: const BoxConstraints(), padding: const EdgeInsets.only(left: 8), onPressed: onSpeak, icon: const Icon(Icons.volume_up_outlined, size: 18, color: Palette.emerald))),
           ]),
         ),
       );
+}
+
+class _RecordingWaveform extends StatefulWidget {
+  final int seconds;
+  const _RecordingWaveform({required this.seconds});
+  @override
+  State<_RecordingWaveform> createState() => _RecordingWaveformState();
+}
+
+class _RecordingWaveformState extends State<_RecordingWaveform> with SingleTickerProviderStateMixin {
+  late final AnimationController _animation = AnimationController(vsync: this, duration: const Duration(milliseconds: 650))..repeat();
+  @override
+  void dispose() { _animation.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => Row(children: [
+    const Icon(Icons.fiber_manual_record, color: Colors.red, size: 12),
+    const SizedBox(width: 6),
+    Text('${widget.seconds ~/ 60}:${(widget.seconds % 60).toString().padLeft(2, '0')}'),
+    const SizedBox(width: 8),
+    Expanded(child: AnimatedBuilder(animation: _animation, builder: (_, __) => Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: List.generate(14, (i) => Container(width: 3, height: 6 + 20 * (0.5 + 0.5 * math.sin(_animation.value * math.pi * 2 + i * .8)).abs(), decoration: BoxDecoration(color: Palette.emerald, borderRadius: BorderRadius.circular(3))))))),
+  ]);
 }
 
 class _TypingBubble extends StatefulWidget {

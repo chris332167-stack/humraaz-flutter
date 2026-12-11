@@ -7,7 +7,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 }
 
-const femaleVoices = ["ur-PK-UzmaNeural", "en-IN-NeerjaNeural", "en-US-JennyNeural", "en-GB-SoniaNeural"]
+const femaleVoices = ["ur-PK-UzmaNeural", "en-IN-NeerjaNeural"]
 const maleVoices = ["ur-PK-AsadNeural", "en-IN-PrabhatNeural"]
 
 function hash(value: string) {
@@ -33,7 +33,7 @@ serve(async (req) => {
   const { data: userData, error: userError } = await supabase.auth.getUser()
   if (userError || !userData.user) return new Response("Unauthorized", { status: 401, headers: corsHeaders })
 
-  let payload: { text?: unknown; gender?: unknown; profileId?: unknown }
+  let payload: { text?: unknown; gender?: unknown; profile_id?: unknown; pitch?: unknown; rate?: unknown }
   try {
     payload = await req.json()
   } catch {
@@ -41,9 +41,11 @@ serve(async (req) => {
   }
   const text = typeof payload.text === "string" ? payload.text.trim() : ""
   const gender = typeof payload.gender === "string" ? payload.gender.toLowerCase() : ""
-  const profileId = typeof payload.profileId === "string" ? payload.profileId : userData.user.id
+  const profileId = typeof payload.profile_id === "string" ? payload.profile_id : userData.user.id
+  const pitch = typeof payload.pitch === "number" ? Math.min(1.12, Math.max(0.86, payload.pitch)) : 1
+  const rate = typeof payload.rate === "number" ? Math.min(0.56, Math.max(0.42, payload.rate)) : 0.48
   if (!text || text.length > 2000 || !["male", "female"].includes(gender) || !profileId || profileId.length > 128) {
-    return new Response("Provide text (up to 2000 characters), a valid gender, and profileId", { status: 400, headers: corsHeaders })
+    return new Response("Provide text (up to 2000 characters), a valid gender, and profile_id", { status: 400, headers: corsHeaders })
   }
 
   const key = Deno.env.get("AZURE_SPEECH_KEY")
@@ -53,7 +55,11 @@ serve(async (req) => {
   const voices = gender === "female" ? femaleVoices : maleVoices
   const voice = voices[hash(profileId) % voices.length]
   const language = voice.slice(0, 5)
-  const ssml = `<speak version="1.0" xml:lang="${language}" xmlns="http://www.w3.org/2001/10/synthesis"><voice name="${voice}">${xmlEscape(text)}</voice></speak>`
+  const pitchPercent = Math.round((pitch - 1) * 100)
+  const ratePercent = Math.round((rate / 0.48 - 1) * 100)
+  const pitchValue = `${pitchPercent >= 0 ? '+' : ''}${pitchPercent}%`
+  const rateValue = `${ratePercent >= 0 ? '+' : ''}${ratePercent}%`
+  const ssml = `<speak version="1.0" xml:lang="${language}" xmlns="http://www.w3.org/2001/10/synthesis"><voice name="${voice}"><prosody pitch="${pitchValue}" rate="${rateValue}">${xmlEscape(text)}</prosody></voice></speak>`
   const speechResponse = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
     method: "POST",
     headers: {

@@ -17,6 +17,8 @@ String humraazErrorMessage(Object error) {
 }
 
 class HumraazBackend {
+  static final Map<String, ({String url, DateTime expiresAt})> _signedUrlCache = {};
+
   SupabaseClient get _client {
     final client = supabaseClient;
     if (client == null) throw StateError('Supabase is not initialized. Check your internet connection and retry.');
@@ -118,12 +120,10 @@ class HumraazBackend {
     values['profileVisible'] = true;
     await saveProfile(values);
     final galleryPaths = [...existingPhotoPaths, ...uploadedPhotos].take(6).toList();
-    if (galleryPaths.isNotEmpty) {
-      try {
-        await _client.from('member_profiles').update({'gallery_paths': galleryPaths}).eq('id', user.id);
-      } catch (error) {
-        throw StateError('Photos uploaded, but their profile paths could not be saved: ${humraazErrorMessage(error)}. Check member_profiles update access, then retry.');
-      }
+    try {
+      await _client.from('member_profiles').update({'gallery_paths': galleryPaths}).eq('id', user.id);
+    } catch (error) {
+      throw StateError('Photos uploaded, but their profile paths could not be saved: ${humraazErrorMessage(error)}. Check member_profiles update access, then retry.');
     }
     if (selfiePath != null) await submitLiveSelfie(user.id, selfiePath);
   }
@@ -131,20 +131,12 @@ class HumraazBackend {
   Future<void> submitLiveSelfie(String userId, String selfiePath) async {
     try {
       await _client.rpc('submit_live_selfie', params: {'new_selfie_path': selfiePath});
+      return;
     } catch (rpcError) {
       try {
-        final values = {'selfie_path': selfiePath, 'verification_status': 'pending', 'updated_at': DateTime.now().toUtc().toIso8601String()};
-        final byId = await _client.from('profiles').update(values).eq('id', userId).select('id');
-        if (byId.isEmpty) {
-          final byUserId = await _client.from('profiles').update(values).eq('user_id', userId).select('user_id');
-          if (byUserId.isEmpty) throw StateError('No matching profiles row was found.');
-        }
-      } catch (profilesError) {
-        try {
-          await _client.from('member_profiles').update({'selfie_path': selfiePath, 'selfie_status': 'Selfie Pending Verification'}).eq('id', userId);
-        } catch (memberProfilesError) {
-          throw StateError('Selfie submission failed. RPC: ${humraazErrorMessage(rpcError)}. profiles fallback: ${humraazErrorMessage(profilesError)}. member_profiles fallback: ${humraazErrorMessage(memberProfilesError)}.');
-        }
+        await _client.from('member_profiles').update({'selfie_path': selfiePath, 'selfie_status': 'pending'}).eq('id', userId);
+      } catch (memberProfilesError) {
+        throw StateError('Selfie submission failed. RPC: ${humraazErrorMessage(rpcError)}. member_profiles fallback: ${humraazErrorMessage(memberProfilesError)}.');
       }
     }
   }
@@ -161,32 +153,73 @@ class HumraazBackend {
     final uri = Uri.tryParse(path);
     if (uri?.hasScheme == true) return path;
     final objectPath = path.startsWith('$bucketName/') ? path.substring(bucketName.length + 1) : path;
-    return _client.storage.from(bucketName).createSignedUrl(objectPath, 3600);
+    final key = '$bucketName/$objectPath';
+    final cached = _signedUrlCache[key];
+    if (cached != null && cached.expiresAt.isAfter(DateTime.now().add(const Duration(minutes: 2)))) return cached.url;
+    final url = await _client.storage.from(bucketName).createSignedUrl(objectPath, 3600);
+    _signedUrlCache[key] = (url: url, expiresAt: DateTime.now().add(const Duration(minutes: 55)));
+    return url;
   }
 
-  Future<dynamic> synthesizeVoice({required String text, required String gender, required String profileId}) async {
-    final response = await _client.functions.invoke('tts-voice', body: {'text': text, 'gender': gender, 'profileId': profileId});
+  Future<dynamic> synthesizeVoice({required String text, required String gender, required String profileId, required double pitch, required double rate}) async {
+    final response = await _client.functions.invoke('tts-voice', body: {'text': text, 'gender': gender, 'profile_id': profileId, 'pitch': pitch, 'rate': rate});
     return response.data;
   }
 
   Future<String?> loadVoiceGender(String profileId) async {
-    final profiles = await _client.rpc('discover_member_profiles');
-    for (final row in List<Map<String, dynamic>>.from(profiles)) {
-      if ('${row['id']}' == profileId) {
-        final data = row['profile_data'];
-        if (data is Map) return '${data['gender'] ?? ''}'.toLowerCase();
-      }
+    final rows = await _client.rpc('list_verified_members');
+    for (final row in List<Map<String, dynamic>>.from(rows)) {
+      if ('${row['member_id']}' == profileId) return '${row['gender'] ?? ''}'.toLowerCase();
     }
     return null;
   }
 
-  Future<List<Map<String, dynamic>>> discoverProfiles() async {
+  Future<List<Map<String, dynamic>>> discoverProfiles({required String gender}) async {
     try {
-      final rows = await _client.rpc('discover_member_profiles');
-      final profiles = List<Map<String, dynamic>>.from(rows).map(_flattenProfile).toList();
-      return _addSignedPhotoUrls(profiles);
+      final result = await _client.rpc('list_verified_members');
+      final rows = List<Map<String, dynamic>>.from(result).where((row) => '${row['gender'] ?? ''}'.toLowerCase() == gender.toLowerCase()).toList();
+      final galleryResult = await _client.rpc('list_visible_member_galleries');
+      final galleries = <String, List<String>>{};
+      for (final gallery in List<Map<String, dynamic>>.from(galleryResult)) {
+        final paths = gallery['gallery_paths'];
+        galleries['${gallery['member_id']}'] = paths is List ? paths.whereType<String>().toList() : <String>[];
+      }
+      final bucket = _client.storage.from('rishta-private-media');
+      return Future.wait(rows.map((row) async {
+        final id = '${row['member_id']}';
+        final photos = galleries[id] ?? <String>[];
+        final photoUrl = photos.isEmpty ? null : await bucket.createSignedUrl(photos.first, 3600);
+        return {
+          ...row,
+          'id': row['member_id'],
+          'name': row['display_name'],
+          'profession': row['profession'],
+          'sect': row['sect'],
+          'city': row['city'],
+          'bio': row['about'],
+          'verified': row['is_verified'],
+          'blur_photos': row['photo_blurred'],
+          'photo_url': photoUrl,
+          'voice_sample_url': row['voice_sample_url'],
+          'profile_data': {
+            'gender': row['gender'],
+            'education': row['education'],
+            'marriage_timeline': row['marriage_timeline'],
+            'family_type': row['family_type'],
+            'height': row['height'],
+            'religion': row['religion'],
+            'maritalStatus': row['marital_status'],
+            'area': row['area'],
+            'lookingFor': row['looking_for'],
+            'caste': row['caste'],
+            'mother_tongue': row['mother_tongue'],
+            'interests': row['interests'],
+            'voice_sample_url': row['voice_sample_url'],
+          },
+        };
+      }));
     } catch (error) {
-      throw StateError('Could not load discoverable profiles: ${humraazErrorMessage(error)}');
+      throw StateError('Could not load verified discoverable profiles: ${humraazErrorMessage(error)}');
     }
   }
 
@@ -209,6 +242,8 @@ class HumraazBackend {
       return row;
     }));
   }
+
+  Future<bool> consumeFreeCompliment() async => (await _client.rpc('consume_free_compliment')) == true;
 
   Future<bool> addLike(String likedUserId) async {
     await _client.from('likes').upsert({'user_id': userId, 'liked_user_id': likedUserId}, onConflict: 'user_id,liked_user_id');
@@ -246,7 +281,7 @@ class HumraazBackend {
 
   Future<List<Map<String, dynamic>>> loadThreads() async {
     final id = userId;
-    final rows = await _client.from('chat_threads').select().or('member_id.eq.$id,target_profile_id.eq.$id').order('created_at', ascending: false);
+    final rows = await _client.from('chat_threads').select().or('member_id.eq.$id,target_profile_id.eq.$id');
     final threads = List<Map<String, dynamic>>.from(rows);
     final otherIds = threads.map((row) => '${row['member_id'] == id ? row['target_profile_id'] : row['member_id']}').toSet().toList();
     final profiles = await loadProfilesByIds(otherIds);
@@ -259,9 +294,16 @@ class HumraazBackend {
       thread['other_user_gender'] = profile?['gender'] ?? '';
       thread['photo_url'] = profile?['photo_url'] ?? profile?['avatar_url'] ?? '';
       thread['other_user_voice_sample_url'] = profile?['voiceSampleUrl'] ?? profile?['voice_sample_url'] ?? '';
-      final latest = await _client.from('chat_messages').select('body,created_at').eq('thread_id', thread['id']).order('created_at', ascending: false).limit(1);
-      if (latest.isNotEmpty) thread['last_message'] = latest.first['body'];
+      final latest = await _client.from('chat_messages').select('body,created_at,read_at,delivered_at,sender_id').eq('thread_id', thread['id']).order('created_at', ascending: false).limit(1);
+      if (latest.isNotEmpty) {
+        thread['last_message'] = latest.first['body'];
+        thread['last_message_at'] = latest.first['created_at'];
+        thread['last_message_sender_id'] = latest.first['sender_id'];
+        thread['last_message_read_at'] = latest.first['read_at'];
+        thread['last_message_delivered_at'] = latest.first['delivered_at'];
+      }
     }
+    threads.sort((a, b) => DateTime.tryParse('${b['last_message_at'] ?? b['created_at']}')?.compareTo(DateTime.tryParse('${a['last_message_at'] ?? a['created_at']}') ?? DateTime.fromMillisecondsSinceEpoch(0)) ?? 0);
     return threads;
   }
 

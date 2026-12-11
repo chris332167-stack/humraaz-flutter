@@ -1,0 +1,1 @@
+ALTER TABLE public.member_compliment_usage ENABLE ROW LEVEL SECURITY
