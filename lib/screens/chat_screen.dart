@@ -504,7 +504,21 @@ class _MessageBubble extends StatelessWidget {
           decoration: BoxDecoration(color: message.mine ? Palette.emerald : Colors.white, borderRadius: BorderRadius.circular(17)),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (message.mediaUrl?.trim().isNotEmpty == true && message.mediaType == 'image')
-              ClipRRect(borderRadius: BorderRadius.circular(12), child: SizedBox(width: 230, height: 210, child: FutureBuilder<String>(future: humraazBackend.resolveStorageUrl('chat-media', message.mediaUrl!), builder: (context, snapshot) => snapshot.hasError ? const Center(child: Text('Could not load inbox media')) : !snapshot.hasData ? const Center(child: CircularProgressIndicator()) : Image.network(snapshot.data!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: Text('Could not load inbox media'))))),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 230,
+                  height: 210,
+                  child: FutureBuilder<String>(
+                    future: humraazBackend.resolveStorageUrl('chat-media', message.mediaUrl!),
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) return const Center(child: Text('Could not load inbox media'));
+                      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                      return Image.network(snapshot.data!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Center(child: Text('Could not load inbox media')));
+                    },
+                  ),
+                ),
+              ),
             if (message.mediaUrl?.trim().isNotEmpty == true && message.mediaType == 'audio')
               TextButton.icon(onPressed: onPlayMedia, icon: const Icon(Icons.play_circle_outline), label: Text(message.mine ? 'Play voice note' : 'Play voice reply')),
             if (message.text.trim().isNotEmpty) Text(message.text, style: TextStyle(color: message.mine ? Colors.white : Palette.ink)),

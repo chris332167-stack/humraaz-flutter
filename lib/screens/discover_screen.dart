@@ -93,7 +93,27 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   @override
   Widget build(BuildContext context) => Column(children: [
     Padding(padding: const EdgeInsets.fromLTRB(20, 8, 16, 6), child: Row(children: [const BrandLogo(width: 164, height: 48), const Spacer(), IconButton(onPressed: _filters, icon: const Icon(Icons.tune_rounded, color: Palette.emerald))])),
-    SizedBox(height: 42, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14), children: List.generate(4, (i) => Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ChoiceChip(label: Text(['All', 'Same City', 'Verified', 'Voice Intro'][i]), selected: quickFilter == i, onSelected: (_) { setState(() => quickFilter = i); _applyFilters(); })))),
+    SizedBox(
+      height: 42,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        children: List.generate(
+          4,
+          (i) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: ChoiceChip(
+              label: Text(['All', 'Same City', 'Verified', 'Voice Intro'][i]),
+              selected: quickFilter == i,
+              onSelected: (_) {
+                setState(() => quickFilter = i);
+                _applyFilters();
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
     if (loading) const LinearProgressIndicator(minHeight: 2),
     Expanded(child: loadError != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text('Discover could not load profiles: $loadError', textAlign: TextAlign.center), const SizedBox(height: 12), OutlinedButton.icon(onPressed: _loadProfiles, icon: const Icon(Icons.refresh), label: const Text('Retry'))]))) : visibleProfiles.isEmpty ? const Center(child: Text('No profiles match these filters.')) : PageView(scrollDirection: Axis.vertical, children: [_profileCard(profile), _details(profile)])),
   ]);
