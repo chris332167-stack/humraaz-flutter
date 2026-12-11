@@ -17,9 +17,31 @@ class _AuthScreenState extends State<AuthScreen> {
   final fullName = TextEditingController();
   final email = TextEditingController();
   final password = TextEditingController();
-  bool signup = false, busy = false, showPassword = false;
+  bool signup = false, busy = false, showPassword = false, restoringSession = false;
   String? errorMessage;
   Future<void> Function()? retryAction;
+
+  @override
+  void initState() {
+    super.initState();
+    final client = supabaseClient;
+    restoringSession = humraazBackend.hasRestoredSession || client?.auth.currentSession != null || client?.auth.currentUser != null;
+    if (restoringSession) _restoreSavedSession();
+  }
+
+  Future<void> _restoreSavedSession() async {
+    final client = supabaseClient;
+    if (client?.auth.currentSession == null && client?.auth.currentUser == null && !humraazBackend.hasRestoredSession) {
+      if (mounted) setState(() => restoringSession = false);
+      return;
+    }
+    try {
+      final profile = await humraazBackend.loadOwnProfile().timeout(const Duration(seconds: 3));
+      if (mounted) context.go(profile == null ? '/onboarding' : '/home');
+    } catch (_) {
+      if (mounted) context.go('/home');
+    }
+  }
 
   @override
   void dispose() {
@@ -71,8 +93,12 @@ class _AuthScreenState extends State<AuthScreen> {
         context.go('/onboarding');
       } else {
         await client.auth.signInWithPassword(email: email.text.trim(), password: password.text);
-        final profile = await humraazBackend.loadOwnProfile();
-        if (mounted) context.go(profile == null ? '/onboarding' : '/home');
+        try {
+          final profile = await humraazBackend.loadOwnProfile().timeout(const Duration(seconds: 3));
+          if (mounted) context.go(profile == null ? '/onboarding' : '/home');
+        } catch (_) {
+          if (mounted) context.go('/home');
+        }
       }
     } catch (error) {
       if (mounted) setState(() { errorMessage = _friendlyError(error); retryAction = submit; });
@@ -124,7 +150,9 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => restoringSession
+      ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+      : Scaffold(
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(

@@ -11,7 +11,11 @@ bool get hasSupabase => _client != null;
 
 Future<void> initializeSupabase() async {
   try {
-    await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
+    await Supabase.initialize(
+      url: supabaseUrl,
+      anonKey: supabaseAnonKey,
+      authOptions: const FlutterAuthClientOptions(autoRefreshToken: true),
+    );
     _client = Supabase.instance.client;
   } catch (_) {
     _client = null;

@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/supabase_config.dart';
 
@@ -16,8 +20,14 @@ String humraazErrorMessage(Object error) {
   return text;
 }
 
-class HumraazBackend {
+class HumraazBackend extends ChangeNotifier {
   static final Map<String, ({String url, DateTime expiresAt})> _signedUrlCache = {};
+  final Map<String, Map<String, dynamic>> _profileCache = {};
+  StreamSubscription<AuthState>? _authSubscription;
+  bool _hasRestoredSession = false;
+  bool _explicitSignOut = false;
+
+  bool get hasRestoredSession => _hasRestoredSession;
 
   SupabaseClient get _client {
     final client = supabaseClient;
@@ -25,8 +35,87 @@ class HumraazBackend {
     return client;
   }
 
+  Future<void> initializeSessionPersistence() async {
+    final client = _client;
+    _hasRestoredSession = client.auth.currentSession != null || client.auth.currentUser != null;
+    _authSubscription ??= client.auth.onAuthStateChange.listen((state) {
+      if (state.session != null || client.auth.currentSession != null || client.auth.currentUser != null) {
+        _hasRestoredSession = true;
+      } else if (_explicitSignOut && state.event == AuthChangeEvent.signedOut) {
+        _hasRestoredSession = false;
+      }
+      notifyListeners();
+    });
+    final id = client.auth.currentSession?.user.id ?? client.auth.currentUser?.id;
+    if (id != null) {
+      await _readProfileCache(id);
+      _refreshProfileInBackground(id);
+    }
+  }
+
+  Future<Map<String, dynamic>?> _readProfileCache(String id) async {
+    final inMemory = _profileCache[id];
+    if (inMemory != null) return inMemory;
+    try {
+      final value = (await SharedPreferences.getInstance()).getString('humraaz.profile.$id');
+      if (value == null) return null;
+      final decoded = jsonDecode(value);
+      if (decoded is! Map) return null;
+      final profile = Map<String, dynamic>.from(decoded);
+      _profileCache[id] = profile;
+      return profile;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeProfileCache(String id, Map<String, dynamic> profile) async {
+    _profileCache[id] = Map<String, dynamic>.from(profile);
+    try {
+      await (await SharedPreferences.getInstance()).setString('humraaz.profile.$id', jsonEncode(profile));
+    } catch (_) {}
+  }
+
+  void _refreshProfileInBackground(String id) {
+    unawaited(_refreshOwnProfile(id).then<void>((_) {}, onError: (Object error, StackTrace stack) {}));
+  }
+
+  Future<Map<String, dynamic>?> _refreshOwnProfile(String id) async {
+    try {
+      final row = await _client.from('member_profiles').select().eq('id', id).maybeSingle();
+      if (row == null || (_client.auth.currentSession?.user.id ?? _client.auth.currentUser?.id) != id) return null;
+      final profile = _flattenProfile(row);
+      await _writeProfileCache(id, profile);
+      return profile;
+    } catch (error) {
+      throw StateError('Could not read your member profile: ${humraazErrorMessage(error)}');
+    }
+  }
+
+  Future<void> signOut() async {
+    final client = _client;
+    final id = client.auth.currentSession?.user.id ?? client.auth.currentUser?.id;
+    _explicitSignOut = true;
+    try {
+      await client.auth.signOut();
+      _hasRestoredSession = false;
+      if (id != null) {
+        _profileCache.remove(id);
+        try {
+          await (await SharedPreferences.getInstance()).remove('humraaz.profile.$id');
+        } catch (_) {}
+      }
+      notifyListeners();
+    } catch (_) {
+      _hasRestoredSession = client.auth.currentSession != null || client.auth.currentUser != null;
+      rethrow;
+    } finally {
+      _explicitSignOut = false;
+    }
+  }
+
   String get userId {
-    final id = _client.auth.currentUser?.id;
+    final id = _client.auth.currentSession?.user.id ?? _client.auth.currentUser?.id;
     if (id == null) throw StateError('Sign in is required before saving a profile.');
     return id;
   }
@@ -47,12 +136,13 @@ class HumraazBackend {
   }
 
   Future<Map<String, dynamic>?> loadOwnProfile() async {
-    try {
-      final row = await _client.from('member_profiles').select().eq('id', userId).maybeSingle();
-      return row == null ? null : _flattenProfile(row);
-    } catch (error) {
-      throw StateError('Could not read your member profile: ${humraazErrorMessage(error)}');
+    final id = userId;
+    final cached = await _readProfileCache(id);
+    if (cached != null) {
+      _refreshProfileInBackground(id);
+      return cached;
     }
+    return _refreshOwnProfile(id);
   }
 
   Map<String, dynamic> _flattenProfile(Map<String, dynamic> row) {

@@ -11,10 +11,11 @@ import 'screens/inbox_screen.dart';
 import 'screens/likes_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/profile_screen.dart';
+import 'services/humraaz_backend.dart';
 import 'services/update_checker.dart';
 
 final routerProvider = Provider<GoRouter>((ref) => GoRouter(
-  initialLocation: '/',
+  initialLocation: humraazBackend.hasRestoredSession ? '/home' : '/',
   routes: [
     GoRoute(path: '/', builder: (_, __) => const AuthScreen()),
     GoRoute(path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
@@ -27,6 +28,7 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeSupabase();
+  if (hasSupabase) await humraazBackend.initializeSessionPersistence();
   runApp(const ProviderScope(child: HumraazApp()));
 }
 

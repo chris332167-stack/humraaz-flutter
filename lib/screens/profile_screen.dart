@@ -59,7 +59,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (finalConfirm == true) {
       try {
         await humraazBackend.deleteOwnAccount();
-        await supabaseClient?.auth.signOut();
+        await humraazBackend.signOut();
         if (mounted) context.go('/');
       } catch (error) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Account deletion failed: ${humraazErrorMessage(error)}'), action: SnackBarAction(label: 'Retry', onPressed: deleteAccount)));
@@ -105,7 +105,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _Option(Icons.block_outlined, 'Blocked users', 'Review and unblock profiles', _showBlockedUsers),
           _Option(Icons.shield_outlined, 'Privacy & security', 'Photo visibility, account safety, and sign-in', _showPrivacy),
           const SizedBox(height: 10),
-          OutlinedButton.icon(onPressed: () async { try { await supabaseClient?.auth.signOut(); if (context.mounted) context.go('/'); } catch (error) { if (context.mounted) _message('Could not sign out: ${humraazErrorMessage(error)}'); } }, icon: const Icon(Icons.logout), label: const Text('Log out'), style: OutlinedButton.styleFrom(foregroundColor: Palette.emerald, padding: const EdgeInsets.all(14))),
+          OutlinedButton.icon(onPressed: () async { try { await humraazBackend.signOut(); if (context.mounted) context.go('/'); } catch (error) { if (context.mounted) _message('Could not sign out: ${humraazErrorMessage(error)}'); } }, icon: const Icon(Icons.logout), label: const Text('Log out'), style: OutlinedButton.styleFrom(foregroundColor: Palette.emerald, padding: const EdgeInsets.all(14))),
           TextButton.icon(onPressed: deleteAccount, icon: const Icon(Icons.delete_outline, color: Colors.red), label: const Text('Delete account', style: TextStyle(color: Colors.red))),
         ],
       );
