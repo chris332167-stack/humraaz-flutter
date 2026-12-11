@@ -72,7 +72,7 @@ class HumraazBackend {
   Future<void> saveProfile(Map<String, dynamic> values) async {
     final user = await _requireActiveUser();
     try {
-      final existing = await _client.from('member_profiles').select('profile_data,photo_blurred').eq('id', user.id).maybeSingle();
+      final existing = await _client.from('member_profiles').select('profile_data').eq('id', user.id).maybeSingle();
       final existingData = existing?['profile_data'];
       final data = <String, dynamic>{
         if (existingData is Map) ...Map<String, dynamic>.from(existingData),
@@ -84,7 +84,7 @@ class HumraazBackend {
         'email': user.email ?? '',
         'display_name': name.isEmpty ? '${data['full_name'] ?? user.userMetadata?['full_name'] ?? user.email ?? 'Humraaz member'}' : name,
         'profile_data': data,
-        'photo_blurred': values['blur_photos'] ?? existing?['photo_blurred'] ?? true,
+        'photo_blurred': data['private_photos'] == true,
       });
     } catch (error) {
       throw StateError('Could not save your profile: ${humraazErrorMessage(error)} Check your profile fields and your authenticated member_profiles access, then retry.');

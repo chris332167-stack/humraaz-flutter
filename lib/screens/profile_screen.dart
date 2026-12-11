@@ -33,7 +33,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!mounted) return;
       setState(() {
         profile = value ?? {};
-        blur = profile['blur_photos'] != false;
+        blur = profile['private_photos'] == true;
         paused = profile['paused'] == true;
       });
     } catch (error) {
@@ -100,7 +100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _Option(Icons.workspace_premium_outlined, 'Your plan · $planLabel', 'Basic plan and membership options', _showPlan),
           if (isAdmin) _Option(Icons.admin_panel_settings_outlined, 'Admin dashboard', 'Payment review and platform controls', () => context.push('/admin')),
           const Divider(height: 24),
-          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Blur photos for unapproved profiles', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(savingSettings.contains('blur_photos') ? 'Saving…' : 'Reveal photos to approved matches', style: const TextStyle(fontSize: 12)), value: blur, onChanged: savingSettings.contains('blur_photos') ? null : (v) => _updateSetting('blur_photos', v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Keep photos private', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(savingSettings.contains('private_photos') ? 'Saving…' : 'Only matched viewers can see private photos clearly', style: const TextStyle(fontSize: 12)), value: blur, onChanged: savingSettings.contains('private_photos') ? null : (v) => _updateSetting('private_photos', v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: Palette.emerald, title: const Text('Pause account', style: TextStyle(fontWeight: FontWeight.w600)), subtitle: Text(savingSettings.contains('paused') ? 'Saving…' : 'Hide your profile from new discovery', style: const TextStyle(fontSize: 12)), value: paused, onChanged: savingSettings.contains('paused') ? null : (v) => _updateSetting('paused', v)),
           _Option(Icons.block_outlined, 'Blocked users', 'Review and unblock profiles', _showBlockedUsers),
           _Option(Icons.shield_outlined, 'Privacy & security', 'Photo visibility, account safety, and sign-in', _showPrivacy),
@@ -112,12 +112,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _updateSetting(String key, bool value) async {
     if (savingSettings.contains(key)) return;
-    final previous = key == 'blur_photos' ? blur : paused;
-    setState(() { if (key == 'blur_photos') blur = value; else paused = value; savingSettings.add(key); });
+    final previous = key == 'private_photos' ? blur : paused;
+    setState(() { if (key == 'private_photos') blur = value; else paused = value; savingSettings.add(key); });
     try {
       await humraazBackend.saveProfile({key: value});
     } catch (error) {
-      if (mounted) { setState(() { if (key == 'blur_photos') blur = previous; else paused = previous; }); _message('Could not save this setting: ${humraazErrorMessage(error)}'); }
+      if (mounted) { setState(() { if (key == 'private_photos') blur = previous; else paused = previous; }); _message('Could not save this setting: ${humraazErrorMessage(error)}'); }
     } finally {
       if (mounted) setState(() => savingSettings.remove(key));
     }
