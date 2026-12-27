@@ -66,17 +66,25 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() { messages.insert(0, _Message(text, true)); typing = true; input.clear(); });
     String? aiReply;
     Object? sendFailure;
+    var messageSaved = false;
     try {
       final contextHistory = [..._chatHistory, {'role': 'user', 'content': text}];
       recipientProfile = {'name': widget.name, 'gender': widget.profileGender};
       if (widget.threadId != null && hasSupabase) {
         await humraazBackend.sendMessage(threadId: widget.threadId!, content: text);
+        messageSaved = true;
         if (widget.otherUserId != null) {
-          try { recipientProfile = await humraazBackend.loadChatProfile(widget.otherUserId!); } catch (_) {}
+          try {
+            recipientProfile = {...recipientProfile, ...await humraazBackend.loadChatProfile(widget.otherUserId!)};
+          } catch (error) {
+            debugPrint('Chat persona lookup failed: ${humraazErrorMessage(error)}');
+          }
         }
         try {
           aiReply = await humraazBackend.humraazChatReply(message: text, history: contextHistory, recipientProfile: recipientProfile);
-        } catch (_) {
+        } catch (error) {
+          debugPrint('humraaz-chat unavailable: ${humraazErrorMessage(error)}');
+          if (mounted) _notice('Chat service unavailable. Using an offline assistant reply.');
           aiReply = humraazKnowledgeReply(text, profile: recipientProfile, history: contextHistory);
         }
         await humraazBackend.sendBotReply(threadId: widget.threadId!, content: aiReply!);
@@ -91,11 +99,13 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) {
         setState(() {
           typing = false;
-          if (messages.isNotEmpty && messages.first.mine && messages.first.text == text) messages.removeAt(0);
+          if (!messageSaved && messages.isNotEmpty && messages.first.mine && messages.first.text == text) messages.removeAt(0);
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Message could not be sent: ${humraazErrorMessage(sendFailure)}'),
-          action: SnackBarAction(label: 'Retry', onPressed: () { send(text, voiceMessage); }),
+          content: Text(messageSaved
+              ? 'Your message was sent, but the assistant reply failed: ${humraazErrorMessage(sendFailure)}'
+              : 'Message could not be sent: ${humraazErrorMessage(sendFailure)}'),
+          action: messageSaved ? null : SnackBarAction(label: 'Retry', onPressed: () { send(text, voiceMessage); }),
         ));
       }
       return;
@@ -234,35 +244,20 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String get _profileId => widget.otherUserId ?? supabaseClient?.auth.currentUser?.id ?? widget.name;
 
-  String? _boundarySample(String text) {
-    final lower = text.toLowerCase();
-    if (RegExp(r'\b(selfie|photo|picture|pic)\b').hasMatch(lower)) return 'boundary_selfie.mp3';
-    if (RegExp(r'\b(whatsapp|phone number|instagram|social handle)\b').hasMatch(lower)) return 'boundary_whatsapp.mp3';
-    if (RegExp(r'\b(meetup|meet up|meet|date|coffee|dinner|milna|mulaqat)\b').hasMatch(lower)) return 'boundary_meetup.mp3';
-    return null;
-  }
-
   Future<void> speak(String text) async {
     try {
       await audioPlayer.stop();
       await tts.stop();
-      final profileSample = widget.voiceSampleUrl?.trim();
-      final samplePath = profileSample?.isNotEmpty == true ? profileSample : _boundarySample(text);
-      if (samplePath != null) {
-        try {
-          final url = await humraazBackend.resolveStorageUrl('voice-samples', samplePath);
-          await audioPlayer.setUrl(url);
-          unawaited(audioPlayer.play());
-          return;
-        } catch (_) {}
-      }
       if (!voiceReady) await _configureVoice();
       try {
         final tuning = humraazVoiceTuning(_profileId, voiceGender);
         final neural = await humraazBackend.synthesizeVoice(text: text, gender: voiceGender, profileId: _profileId, pitch: tuning['pitch']!, rate: tuning['rate']!);
         if (await _playNeuralResponse(neural)) return;
-      } catch (_) {}
-      if (!voiceReady) await _configureVoice();
+        throw StateError('The voice service returned no playable audio.');
+      } catch (error, stack) {
+        debugPrint('Neural voice unavailable: ${humraazErrorMessage(error)}\n$stack');
+        if (mounted) _notice('Using your device voice because the voice service is unavailable.');
+      }
       await tts.speak(text);
     } catch (error) {
       if (mounted) _notice('Voice playback failed: ${humraazErrorMessage(error)}');

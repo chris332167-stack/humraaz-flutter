@@ -135,8 +135,9 @@ class HumraazBackend extends ChangeNotifier {
     return session.user;
   }
 
-  Future<Map<String, dynamic>?> loadOwnProfile() async {
+  Future<Map<String, dynamic>?> loadOwnProfile({bool refresh = false}) async {
     final id = userId;
+    if (refresh) return _refreshOwnProfile(id);
     final cached = await _readProfileCache(id);
     if (cached != null) {
       _refreshProfileInBackground(id);
@@ -176,6 +177,7 @@ class HumraazBackend extends ChangeNotifier {
         'profile_data': data,
         'photo_blurred': data['private_photos'] == true,
       });
+      await _refreshOwnProfile(user.id);
     } catch (error) {
       throw StateError('Could not save your profile: ${humraazErrorMessage(error)} Check your profile fields and your authenticated member_profiles access, then retry.');
     }
@@ -268,52 +270,58 @@ class HumraazBackend extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> discoverProfiles({required String gender}) async {
     try {
       final normalizedGender = gender.trim().toLowerCase();
-      if (normalizedGender != 'male' && normalizedGender != 'female') return [];
-      final result = await _client.rpc('list_verified_members_for_gender', params: {'p_gender': normalizedGender});
-      final rows = List<Map<String, dynamic>>.from(result).where((row) => '${row['gender'] ?? ''}'.trim().toLowerCase() == normalizedGender).toList();
-      final galleryResult = await _client.rpc('list_visible_member_galleries');
-      final galleries = <String, List<String>>{};
-      for (final gallery in List<Map<String, dynamic>>.from(galleryResult)) {
-        final paths = gallery['gallery_paths'];
-        galleries['${gallery['member_id']}'] = paths is List ? paths.whereType<String>().toList() : <String>[];
+      if (normalizedGender != 'male' && normalizedGender != 'female') {
+        throw StateError('Choose a gender before discovering members.');
       }
-      final bucket = _client.storage.from('rishta-private-media');
-      return Future.wait(rows.map((row) async {
-        final id = '${row['member_id']}';
-        final photos = galleries[id] ?? <String>[];
-        final photoUrl = photos.isEmpty ? null : await bucket.createSignedUrl(photos.first, 3600);
+      final result = await _client.rpc('discover_member_profiles');
+      final rows = List<Map<String, dynamic>>.from(result)
+          .map(_flattenProfile)
+          .where((row) => row['id'] != userId &&
+              '${row['gender'] ?? ''}'.trim().toLowerCase() == normalizedGender &&
+              row['is_active'] != false)
+          .toList();
+      final verifiedMetadata = <String, Map<String, dynamic>>{};
+      try {
+        final verifiedResult = await _client.rpc('list_verified_members_for_gender', params: {'p_gender': normalizedGender});
+        for (final row in List<Map<String, dynamic>>.from(verifiedResult)) {
+          if ('${row['gender'] ?? ''}'.trim().toLowerCase() == normalizedGender) {
+            verifiedMetadata['${row['member_id']}'] = row;
+          }
+        }
+      } catch (error) {
+        debugPrint('Discover verification metadata unavailable: ${humraazErrorMessage(error)}');
+      }
+      return await Future.wait(rows.map((row) async {
+        final metadata = verifiedMetadata['${row['id']}'];
+        final data = row['profile_data'];
+        final explicitPrivacy = metadata?['private_photos'] ??
+            (data is Map ? data['private_photos'] : null);
+        final privatePhotos = explicitPrivacy is bool ? explicitPrivacy : row['photo_blurred'] == true;
+        final photos = row['photos'];
+        String? photoUrl = row['photo_url'] as String? ?? row['avatar_url'] as String?;
+        if (!privatePhotos && photos is List && photos.isNotEmpty && photos.first is String) {
+          try {
+            photoUrl = await resolveStorageUrl('rishta-private-media', photos.first as String);
+          } catch (error, stack) {
+            debugPrint('Discover photo unavailable for ${row['id']}: ${humraazErrorMessage(error)}\n$stack');
+          }
+        }
+        final voice = [row['voice_sample_url'], metadata?['voice_sample_url'], row['voice_intro_path'], row['voiceIntroPath'], metadata?['voice_intro_path']]
+            .whereType<String>().map((value) => value.trim()).where((value) => value.isNotEmpty).firstOrNull;
         return {
           ...row,
-          'id': row['member_id'],
-          'name': row['display_name'],
-          'profession': row['profession'],
-          'sect': row['sect'],
-          'city': row['city'],
-          'bio': row['about'],
-          'verified': row['is_verified'],
-          'private_photos': row['private_photos'] == true,
-          'blur_photos': row['private_photos'] == true,
+          'gender': '${row['gender'] ?? ''}'.trim().toLowerCase(),
+          'verified': metadata?['is_verified'] == true || row['is_verified'] == true || row['verified'] == true ||
+              '${row['selfie_status'] ?? ''}'.trim().toLowerCase() == 'verified',
+          'private_photos': privatePhotos,
+          'blur_photos': privatePhotos,
           'photo_url': photoUrl,
-          'voice_sample_url': row['voice_sample_url'],
-          'profile_data': {
-            'gender': row['gender'],
-            'education': row['education'],
-            'marriage_timeline': row['marriage_timeline'],
-            'family_type': row['family_type'],
-            'height': row['height'],
-            'religion': row['religion'],
-            'maritalStatus': row['marital_status'],
-            'area': row['area'],
-            'lookingFor': row['looking_for'],
-            'caste': row['caste'],
-            'mother_tongue': row['mother_tongue'],
-            'interests': row['interests'],
-            'voice_sample_url': row['voice_sample_url'],
-          },
+          'voice_sample_url': voice,
         };
       }));
-    } catch (error) {
-      throw StateError('Could not load verified discoverable profiles: ${humraazErrorMessage(error)}');
+    } catch (error, stack) {
+      debugPrint('Discover query failed: ${humraazErrorMessage(error)}\n$stack');
+      throw StateError('Could not load discoverable profiles: ${humraazErrorMessage(error)}');
     }
   }
 
